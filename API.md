@@ -32,7 +32,8 @@ Last verified against the tree on **2026-11-25**.
 | Service | Directory | Port | Runtime | Role |
 |---|---|---|---|---|
 | **Frontend** | `frontend/` | 5173 | React 19 + Vite | SPA. Talks only to the Control API, through Vite's `/api` proxy. |
-| **Control API** | `mern_backend/` | 3001 | Node ESM + Express + `pg` | The only public backend. Auth, projects, services, env vars, links, deployment orchestration (Vercel, Render, Railway, containers). |
+| **Control API** | `mern_backend/` | 3001 | Node ESM + Express + `pg` | The only public backend. Auth, projects, services, env vars, links, `src/integrations/` orchestration (Vercel, Azure, Cloudflare Pages, Render, Railway, containers). |
+| **MCP Server** | `mcp_server/` | `stdio` | Node ESM + `@modelcontextprotocol/sdk` | Unified MCP server exposing all deployment platforms, env vars, logs, and Azure subscriptions to AI agents. |
 | **CMS** | `container_management/` | 8000 | FastAPI | Enqueues container jobs onto Redis. Owns replace/cutover bookkeeping. Never touches Docker. |
 | **CDS** | `container_deploy/` | 8002 | FastAPI + asyncpg | The worker. `BLPOP`s the queue, clones, builds, runs containers, writes state to Postgres. |
 
@@ -374,7 +375,7 @@ Base path `/api/v1`. Session auth is the `shipyard_session` cookie (httpOnly JWT
 | `GET` | `/health` | Liveness. `{status:"ok"}`. Answers even with a dead database. |
 | `GET` | `/ready` | Readiness. Runs `SELECT 1`. |
 
-### Auth — 7
+### Auth — 8
 
 Rate limited: 120 req / 15 min across `/auth`, plus 60 / 15 min on the OAuth pair.
 
@@ -384,15 +385,16 @@ Rate limited: 120 req / 15 min across `/auth`, plus 60 / 15 min on the OAuth pai
 | `GET` | `/auth/github/callback` | — | Exchange `code`, upsert user, set session cookie, 302 to the SPA. |
 | `GET` | `/auth/me` | session | Current user. GitHub token stripped. |
 | `POST` | `/auth/logout` | session | Clears the cookie. Does **not** invalidate the JWT. |
+| `POST` | `/auth/mcp-token` | session | Mints a 30-day Bearer JWT (`{ uid, scope: 'mcp' }`) for `mcp_server/`. |
 | `GET` | `/auth/github/repos` | session | Proxied repo list. `?page`, `?per_page` (max 100). |
 | `GET` | `/auth/github/repos/:owner/:repo/branches` | session | Branch list. |
 | `GET` | `/auth/github/repos/:owner/:repo/commits` | session | Commits, newest first. `?branch`. |
 
-### Connections — 8
+### Connections — 14
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/connections` | session | All provider connections + `vercelOAuthAvailable`. |
+| `GET` | `/connections` | session | All provider connections, `targets` metadata (`frontend`/`backend`), `vercelOAuthAvailable`, and `azureOAuthAvailable`. |
 | `GET` | `/connections/database-providers` | session | Supported stores (Neon, Atlas) with default var names and console links. |
 | `GET` | `/connections/vercel/authorize` | session | Start the Vercel integration install. `501` if OAuth env vars are unset. |
 | `GET` | `/connections/vercel/callback` | session | Exchange the install `code`, verify, store. |
@@ -400,6 +402,12 @@ Rate limited: 120 req / 15 min across `/auth`, plus 60 / 15 min on the OAuth pai
 | `GET` | `/connections/vercel` | session | Identity of the connected account. `404` if not connected. |
 | `GET` | `/connections/container` | session | Whether CMS is configured and reachable. `501` if unconfigured. |
 | `DELETE` | `/connections/vercel` | session | Revoke (status → `revoked`, row kept — services reference it). |
+| `GET` | `/connections/azure/authorize` | session | Start Microsoft Entra ID OAuth 2.0 flow (`user_impersonation`, `offline_access`). |
+| `GET` | `/connections/azure/callback` | session | Exchange `code`, encrypt access/refresh tokens, discover subscriptions, redirect to `/projects?azure=connected`. Also mounted at `/api/v1/integrations/azure/callback`. |
+| `GET` | `/connections/azure` | session | Active Azure account identity, selected subscription, and subscription list. |
+| `GET` | `/connections/azure/subscriptions` | session | List Azure subscriptions accessible to the connected account. |
+| `PATCH` | `/connections/azure/subscription` | session | Select preferred `subscriptionId` for Azure deployments. |
+| `DELETE` | `/connections/azure` | session | Revoke Azure connection (status → `revoked`). |
 
 Render's connection endpoints are **not** here — they live in their own router
 so the integration stays in one folder. See [Render](#render--5) below.
@@ -793,12 +801,15 @@ Subcommands: `build`, `run`, `ps`, `inspect`, `logs`, `exec`, `stop`, `rm`, plus
 | Boundary | Mechanism | Header / cookie |
 |---|---|---|
 | Browser → Control API | JWT session, 7 days, no refresh | `shipyard_session` cookie (httpOnly) |
-| OAuth CSRF | random `state`, 10-minute cookie | `gh_oauth_state`, `vercel_oauth_state` |
+| MCP Server → Control API | JWT Bearer token (30 days via `/auth/mcp-token`) | `Authorization: Bearer <jwt>` |
+| OAuth CSRF | random `state` cookie (+ HMAC-signed `state` for Azure) | `gh_oauth_state`, `vercel_oauth_state`, `azure_oauth_state` |
 | Control API → CMS | shared secret, constant-time compare | **`X-Internal-Key`** |
 | CMS → Control API | shared secret | **`X-Internal-Key`** |
 | → CDS REST | shared secret, constant-time compare | **`X-API-Key`** |
 | Control API → GitHub | user's OAuth token (encrypted at rest) | `Authorization: Bearer` |
 | Control API → Vercel | user's token (encrypted at rest) | `Authorization: Bearer` |
+| Control API → Azure | user's OAuth access + refresh token (encrypted at rest, auto-refreshed) | `Authorization: Bearer` |
+| Control API → Cloudflare | user's API token (encrypted at rest) | `Authorization: Bearer` |
 | Control API → Render | user's API key (encrypted at rest) | `Authorization: Bearer` |
 | Control API → Railway | user's account/workspace token (encrypted at rest) | `Authorization: Bearer` |
 
