@@ -9,6 +9,7 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { encryptSecret } from '../../utils/crypto.js';
 import {
   createAdapter, createKeylessAdapter, containerTargetConfigured, SUPPORTED_PROVIDERS,
+  allowedTargetsForServiceType,
 } from '../../integrations/index.js';
 import {
   buildAzureAuthorizeUrl,
@@ -86,6 +87,10 @@ router.get('/', requireAuth, asyncHandler(async (req, res) => {
   res.json({
     connections: await listConnections(req.userId),
     supported: SUPPORTED_PROVIDERS,
+    targets: {
+      frontend: allowedTargetsForServiceType('frontend'),
+      backend: allowedTargetsForServiceType('backend'),
+    },
     vercelOAuthAvailable: vercelOAuthConfigured,
     azureOAuthAvailable: azureOAuthConfigured,
   });

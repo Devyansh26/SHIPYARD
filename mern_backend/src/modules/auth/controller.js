@@ -148,3 +148,8 @@ export const logout = asyncHandler(async (req, res) => {
   res.clearCookie(SESSION_COOKIE, { path: '/' });
   res.json({ message: 'Logged out' });
 });
+
+export const issueMcpToken = asyncHandler(async (req, res) => {
+  const token = jwt.sign({ uid: req.userId, scope: 'mcp' }, env.JWT_SECRET, { expiresIn: '30d' });
+  res.json({ token, expiresIn: '30d' });
+});

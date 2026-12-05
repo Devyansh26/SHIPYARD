@@ -8,7 +8,11 @@ const COOKIE = 'shipyard_session';
 // on projects.user_id. Here we only prove identity.
 export async function requireAuth(req, res, next) {
   try {
-    const token = req.cookies?.[COOKIE];
+    const authHeader = req.headers.authorization;
+    const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : null;
+    const token = req.cookies?.[COOKIE] || bearer;
     if (!token) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Session required' } });
     let payload;
     try {
