@@ -23,3 +23,8 @@ dist/
 # Build scratch
 workspaces/
 CLAUDE.md
+
+skill-lock.json
+.agents
+brag-output
+skills-lock.json
