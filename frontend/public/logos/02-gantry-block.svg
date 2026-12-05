@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none">
+  <style>
+    .ink { fill: #1C1917; }
+    .ink-stroke { stroke: #1C1917; }
+    .amber { fill: #C2590A; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #F7F3EC; }
+      .ink-stroke { stroke: #F7F3EC; }
+      .amber { fill: #F59E0B; }
+    }
+  </style>
+  <path class="ink" d="M3.5 19.5v-2.4h1.4V5.4A1.4 1.4 0 0 1 6.3 4h13.5v2.7H7.9v10.4h3.6v2.4H3.5Z" />
+  <path class="ink-stroke" d="M16.75 6.5v4.3" stroke-width="1.6" stroke-linecap="round" />
+  <rect class="amber" x="14" y="11" width="5.5" height="5.5" rx="1.2" />
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none">
+  <style>
+    .ink-stroke { stroke: #1C1917; }
+    .amber { fill: #C2590A; }
+    @media (prefers-color-scheme: dark) {
+      .ink-stroke { stroke: #F7F3EC; }
+      .amber { fill: #F59E0B; }
+    }
+  </style>
+  <path class="ink-stroke" d="M13.6 6.2H9.2a3.1 3.1 0 0 0 0 6.2h5.6a3.1 3.1 0 0 1 0 6.2H7.2" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" />
+  <circle class="amber" cx="18.6" cy="6.2" r="2.1" />
+</svg>
