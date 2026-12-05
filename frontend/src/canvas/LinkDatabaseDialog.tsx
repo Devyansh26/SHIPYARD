@@ -72,12 +72,12 @@ export default function LinkDatabaseDialog({
   return (
     // A real scrim here, unlike the service panel: this is a decision that
     // writes a variable, so the canvas should not stay clickable behind it.
-    <div className="absolute inset-0 z-40 grid place-items-center bg-page/70 px-4 backdrop-blur-sm">
+    <div className="absolute inset-0 z-40 grid place-items-center bg-page/80 px-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={isUrl ? 'Link service URL' : 'Link database'}
-        className="w-full max-w-sm animate-fade-in rounded-2xl border border-line bg-surface p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.6)]"
+        className="w-full max-w-sm animate-fade-in rounded-2xl border border-line bg-surface p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.65)]"
       >
         <div className="flex items-center gap-2.5">
           <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-sunken text-ink">

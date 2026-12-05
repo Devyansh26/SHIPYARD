@@ -4,8 +4,14 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ShipYard — ship your repo to your own cloud</title>
-    <meta name="description" content="Self-hosted deployment platform. Model services on an infinite canvas, connect your own Vercel account, and deploy from GitHub." />
+    <title>ShipYard — Ship your repo to your own cloud</title>
+    <meta name="description" content="Self-hosted deployment platform. Model services on an interactive canvas, connect your own cloud accounts, and deploy from GitHub." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <script>
@@ -16,7 +22,9 @@
           var stored = localStorage.getItem('shipyard-theme');
           var dark = stored === 'dark'
             || (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          var root = document.documentElement;
+          root.dataset.theme = dark ? 'dark' : 'light';
+          root.classList.toggle('dark', dark);
         } catch (e) { /* blocked storage — default light */ }
       })();
     </script>

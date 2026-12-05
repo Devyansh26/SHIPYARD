@@ -33,7 +33,7 @@ export const SERVICE_TYPES: ServiceType[] = ['frontend', 'backend', 'database']
 
 export const inputCls =
   'w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-ink outline-none transition ' +
-  'placeholder:text-faint focus:border-ink/40 focus:ring-2 focus:ring-ink/10'
+  'placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15'
 
 /**
  * Suggested variable name when a service is wired to another service's URL.
