@@ -59,13 +59,11 @@ registerProvider({
 registerProvider({
   providerType: 'cloudflare',
   requiresConnection: true,
-  // Pages serves static/built frontends from Cloudflare's edge. It is not a
-  // backend target: there is no long-running process, port or instance.
-  supportedServiceTypes: ['frontend'],
+  supportedServiceTypes: ['frontend', 'backend'],
   createAdapter: createCloudflareAdapter,
-  label: 'Cloudflare Pages',
-  description: 'Builds and serves your frontend from your own Cloudflare account, on their edge network.',
-  summaryLine: () => 'cloudflare (per-user connection)',
+  label: 'Cloudflare (Pages / Workers)',
+  description: 'Deploys frontends to Cloudflare Pages and backends to Cloudflare Workers in your own Cloudflare account.',
+  summaryLine: () => 'cloudflare (per-user connection: Pages + Workers)',
 });
 
 registerProvider({

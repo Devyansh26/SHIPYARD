@@ -40,6 +40,7 @@ import {
 } from '../envvars/repository.js';
 import { KEY_RE } from '../envvars/dotenv.js';
 import { findLiveUrl } from '../deployments/repository.js';
+import { resolveResourceEnv } from '../cloudflare/resources/service.js';
 
 /** `service_config.links` — keyed by the PROVIDER service id. */
 function linksOf(service) {
@@ -69,6 +70,7 @@ const CONSUMER_TYPES = ['backend', 'frontend'];
 /** Which kind of link a provider of this service type produces. */
 export function kindForProviderType(serviceType) {
   if (serviceType === 'database') return 'database';
+  if (serviceType === 'resource') return 'resource';
   if (serviceType === 'backend' || serviceType === 'frontend') return 'url';
   return null;
 }
@@ -78,7 +80,9 @@ export function kindForProviderType(serviceType) {
  * the only kind. Keeps old rows readable without a migration.
  */
 function kindOf(record) {
-  return record?.kind === 'url' ? 'url' : 'database';
+  if (record?.kind === 'url') return 'url';
+  if (record?.kind === 'resource') return 'resource';
+  return 'database';
 }
 
 async function loadPair(userId, projectId, consumerId, providerServiceId) {
@@ -181,9 +185,20 @@ async function liveUrlFor(providerService) {
 
 /** Dispatch on kind. The only place that knows where a value comes from. */
 async function valueFor(userId, provider, kind) {
-  return kind === 'database'
-    ? connectionStringFor(userId, provider)
-    : liveUrlFor(provider);
+  if (kind === 'database') return connectionStringFor(userId, provider);
+  if (kind === 'resource') {
+    const resolved = resolveResourceEnv(provider);
+    return {
+      envMap: resolved.envMap,
+      meta: {
+        providerType: 'cloudflare',
+        engine: resolved.kind,
+        defaultVarName: Object.keys(resolved.envMap)[0] ?? 'CLOUDFLARE_RESOURCE',
+        label: resolved.label,
+      },
+    };
+  }
+  return liveUrlFor(provider);
 }
 
 /**
@@ -195,7 +210,7 @@ async function valueFor(userId, provider, kind) {
  * call on every edge creation.
  */
 export async function createLink(userId, projectId, consumerId, {
-  providerServiceId, databaseServiceId, varName, scope = 'all',
+  providerServiceId, databaseServiceId, varName, envPrefix = '', scope = 'all',
 }) {
   // `databaseServiceId` is the original field name, kept so an older client
   // keeps working.
@@ -205,6 +220,81 @@ export async function createLink(userId, projectId, consumerId, {
   }
 
   const { consumer, provider, kind } = await loadPair(userId, projectId, consumerId, targetId);
+
+  if (kind === 'resource') {
+    const { envMap, meta } = await valueFor(userId, provider, kind);
+    const prefix = String(envPrefix ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+    const entries = Object.entries(envMap);
+    if (entries.length === 0) {
+      throw fail(409, 'RESOURCE_HAS_NO_VARS', `"${provider.name}" has no environment variables to inject.`);
+    }
+
+    const existing = linksOf(consumer);
+    const previous = existing[targetId];
+    const injectedKeys = [];
+    let lastEnvVar = null;
+
+    for (const [rawKey, spec] of entries) {
+      const finalKey = prefix ? `${prefix}_${rawKey}` : rawKey;
+      if (!KEY_RE.test(finalKey)) {
+        throw fail(400, 'INVALID_ENV_KEY', `"${finalKey}" is not a valid environment variable name.`);
+      }
+      lastEnvVar = await upsertEnvVar(consumerId, {
+        key: finalKey,
+        value: spec.value,
+        sensitive: Boolean(spec.sensitive),
+        scope,
+      });
+      injectedKeys.push(finalKey);
+    }
+
+    // Remove any previously injected keys that are no longer in the resource map.
+    if (Array.isArray(previous?.envKeys)) {
+      const rows = await listEnvVars(userId, projectId, consumerId);
+      for (const oldKey of previous.envKeys) {
+        if (!injectedKeys.includes(oldKey)) {
+          const stale = rows.find((r) => r.key === oldKey);
+          if (stale) await deleteEnvVar(userId, projectId, consumerId, stale.id).catch(() => {});
+        }
+      }
+    }
+
+    const links = {
+      ...existing,
+      [targetId]: {
+        kind: 'resource',
+        varName: injectedKeys[0],
+        envKeys: injectedKeys,
+        envPrefix: prefix || null,
+        providerType: meta.providerType,
+        engine: meta.engine,
+        scope,
+        databaseLabel: meta.label,
+        linkedAt: new Date().toISOString(),
+      },
+    };
+    const updatedConsumer = await mergeServiceConfig(userId, projectId, consumerId, { links });
+
+    const canvas = updatedConsumer.serviceConfig?.canvas ?? {};
+    const dependsOn = Array.isArray(canvas.dependsOn) ? canvas.dependsOn : [];
+    let withEdge = updatedConsumer;
+    if (!dependsOn.includes(targetId)) {
+      withEdge = await updateServiceCanvas(userId, projectId, consumerId, {
+        x: Number.isFinite(canvas.x) ? canvas.x : 0,
+        y: Number.isFinite(canvas.y) ? canvas.y : 0,
+        dependsOn: [...dependsOn, targetId],
+      });
+    }
+
+    return {
+      link: serializeLink(targetId, links[targetId], provider),
+      envVar: lastEnvVar,
+      envKeys: injectedKeys,
+      created: Boolean(lastEnvVar?.created),
+      service: withEdge,
+    };
+  }
+
   const { value, meta } = await valueFor(userId, provider, kind);
 
   const key = String(varName ?? '').trim() || meta.defaultVarName;
@@ -298,11 +388,18 @@ export async function removeLink(userId, projectId, consumerId, providerServiceI
   }
 
   let removedVar = null;
-  if (!keepVar && record.varName) {
-    const rows = await listEnvVars(userId, projectId, consumerId);
-    const match = rows.find((r) => r.key === record.varName);
-    if (match) {
-      removedVar = await deleteEnvVar(userId, projectId, consumerId, match.id).catch(() => null);
+  if (!keepVar) {
+    const keysToDelete = Array.isArray(record.envKeys) && record.envKeys.length > 0
+      ? record.envKeys
+      : (record.varName ? [record.varName] : []);
+    if (keysToDelete.length > 0) {
+      const rows = await listEnvVars(userId, projectId, consumerId);
+      for (const k of keysToDelete) {
+        const match = rows.find((r) => r.key === k);
+        if (match) {
+          removedVar = await deleteEnvVar(userId, projectId, consumerId, match.id).catch(() => null);
+        }
+      }
     }
   }
 
@@ -338,6 +435,7 @@ function serializeLink(providerServiceId, record, providerService = null) {
     providerServiceType: providerService?.serviceType ?? null,
     databaseName: providerService?.name ?? null,
     varName: record.varName,
+    envKeys: record.envKeys ?? (record.varName ? [record.varName] : []),
     providerType: record.providerType ?? null,
     engine: record.engine ?? null,
     scope: record.scope ?? 'all',

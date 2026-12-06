@@ -27,9 +27,14 @@ export const TYPE_META: Record<ServiceType, { label: string; hint: string; deplo
     hint: 'Your own Neon Postgres or Mongo Atlas — attach its connection string',
     deployable: false,
   },
+  resource: {
+    label: 'Cloudflare Resource',
+    hint: 'R2, D1, KV, TURN, Tunnels, AI, Turnstile, or any Cloudflare API service',
+    deployable: false,
+  },
 }
 
-export const SERVICE_TYPES: ServiceType[] = ['frontend', 'backend', 'database']
+export const SERVICE_TYPES: ServiceType[] = ['frontend', 'backend', 'database', 'resource']
 
 export const inputCls =
   'w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-ink outline-none transition ' +

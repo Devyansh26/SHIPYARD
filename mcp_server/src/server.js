@@ -4,6 +4,7 @@ import { registerProviderTools } from './tools/providers.js';
 import { registerProjectTools } from './tools/projects.js';
 import { registerDeploymentTools } from './tools/deployments.js';
 import { registerEnvVarTools } from './tools/envvars.js';
+import { registerCloudflareTools } from './tools/cloudflare.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
@@ -21,6 +22,7 @@ export function createShipyardMcpServer(client = createShipyardClient()) {
   registerProjectTools(server, client);
   registerDeploymentTools(server, client);
   registerEnvVarTools(server, client);
+  registerCloudflareTools(server, client);
   registerResources(server, client);
   registerPrompts(server);
 

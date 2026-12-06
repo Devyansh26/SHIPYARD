@@ -51,12 +51,15 @@ function errorText(body, status) {
  * cases worth special-casing, so the well-known ones are matched first:
  * 10000 is an auth failure, 8000007-ish a Pages project conflict.
  */
-function mapError(res, body, context) {
+function mapError(res, body, context, requiredPermissions = null) {
   const text = errorText(body, res.status);
   const detail = `Cloudflare ${context} failed: ${text}`;
   const codes = new Set(
     (Array.isArray(body?.errors) ? body.errors : []).map((e) => Number(e?.code)).filter(Boolean)
   );
+  const permLabel = Array.isArray(requiredPermissions) && requiredPermissions.length > 0
+    ? requiredPermissions.join(', ')
+    : '"Cloudflare Pages: Edit" and "Account: Read"';
 
   // Cloudflare's numeric codes are more precise than its HTTP status here: an
   // invalid token answers 403, not 401, and code 9109 is what distinguishes
@@ -69,16 +72,14 @@ function mapError(res, body, context) {
     return fail(
       401,
       'CLOUDFLARE_UNAUTHORIZED',
-      `${detail}. Reconnect Cloudflare — the API token is invalid, expired, or lacks the `
-      + '"Cloudflare Pages: Edit" and "Account: Read" permissions.'
+      `${detail}. Reconnect Cloudflare — the API token is invalid, expired, or lacks ${permLabel}.`
     );
   }
   if (res.status === 403) {
     return fail(
       403,
       'CLOUDFLARE_FORBIDDEN',
-      `${detail}. The token reached Cloudflare but is not permitted this action — check it has `
-      + '"Cloudflare Pages: Edit" on the account you selected.'
+      `${detail}. The token reached Cloudflare but is not permitted this action — check it has ${permLabel} on the account you selected.`
     );
   }
   if (res.status === 404) return fail(404, 'CLOUDFLARE_NOT_FOUND', detail);
@@ -91,7 +92,7 @@ function mapError(res, body, context) {
 }
 
 export function cloudflareClient({ token, accountId = null }) {
-  async function call(method, path, { body, form, query, context } = {}) {
+  async function call(method, path, { body, form, rawBody, headers: extraHeaders, query, context, requiredPermissions } = {}) {
     const url = new URL(API + path);
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
@@ -101,11 +102,14 @@ export function cloudflareClient({ token, accountId = null }) {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
       'User-Agent': 'shipyard-control-plane',
+      ...extraHeaders,
     };
     // A FormData body must NOT get an explicit Content-Type: undici sets the
     // multipart boundary itself, and overriding it makes Cloudflare reject the
     // body as malformed.
-    if (form === undefined && body !== undefined) headers['Content-Type'] = 'application/json';
+    if (form === undefined && rawBody === undefined && body !== undefined && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
 
     let res;
     try {
@@ -114,7 +118,7 @@ export function cloudflareClient({ token, accountId = null }) {
         headers,
         body: form !== undefined
           ? form
-          : (body === undefined ? undefined : JSON.stringify(body)),
+          : (rawBody !== undefined ? rawBody : (body === undefined ? undefined : JSON.stringify(body))),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (e) {
@@ -125,22 +129,29 @@ export function cloudflareClient({ token, accountId = null }) {
     let parsed = null;
     try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
 
-    if (!res.ok) throw mapError(res, parsed, context ?? `${method} ${path}`);
+    if (!res.ok) throw mapError(res, parsed, context ?? `${method} ${path}`, requiredPermissions);
     // The important branch: HTTP 200 with success:false.
     if (parsed && parsed.success === false) {
-      throw mapError(res, parsed, context ?? `${method} ${path}`);
+      throw mapError(res, parsed, context ?? `${method} ${path}`, requiredPermissions);
     }
     return parsed?.result ?? null;
   }
 
   return {
     accountId,
+    request: call,
 
     // --- identity -------------------------------------------------------------
     /** Doubles as token validation on connect. Needs "Account: Read". */
     accounts: () => call('GET', '/accounts', {
       query: { per_page: 50 },
       context: 'account lookup',
+    }).then((rows) => (Array.isArray(rows) ? rows : [])),
+
+    zones: () => call('GET', '/zones', {
+      query: { per_page: 50 },
+      context: 'zone lookup',
+      requiredPermissions: ['Zone:Read'],
     }).then((rows) => (Array.isArray(rows) ? rows : [])),
 
     /** What the token itself is allowed to do; used to explain a 403 precisely. */
