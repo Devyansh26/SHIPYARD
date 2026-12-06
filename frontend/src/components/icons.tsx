@@ -54,10 +54,20 @@ export function DatabaseIcon({ size = 20, className }: IconProps) {
   )
 }
 
+export function ResourceIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+      <path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" />
+    </svg>
+  )
+}
+
 export const TYPE_ICON: Record<ServiceType, (p: IconProps) => React.ReactElement> = {
   frontend: FrontendIcon,
   backend: BackendIcon,
   database: DatabaseIcon,
+  resource: ResourceIcon,
 }
 
 /* ------------------------------------------------------------- ui affordances */

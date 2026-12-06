@@ -191,7 +191,7 @@ export const api = {
   // service: a database's connection string, or another service's live URL.
   // `sid` is always the CONSUMER (the backend/frontend that reads it).
   links: (pid: string, sid: string) => req(`/api/v1/projects/${pid}/services/${sid}/links`),
-  createLink: (pid: string, sid: string, data: { providerServiceId: string; varName?: string }) =>
+  createLink: (pid: string, sid: string, data: { providerServiceId: string; varName?: string; envPrefix?: string }) =>
     req(`/api/v1/projects/${pid}/services/${sid}/links`, { method: 'POST', body: JSON.stringify(data) }),
   deleteLink: (pid: string, sid: string, providerServiceId: string, keepVar = false) =>
     req(
@@ -201,6 +201,26 @@ export const api = {
   // Here `sid` is the PROVIDER: push its current value to everyone linked to it.
   resyncLinks: (pid: string, sid: string) =>
     req(`/api/v1/projects/${pid}/services/${sid}/links/resync`, { method: 'POST' }),
+  // --- cloudflare catalog & resources ---------------------------------------
+  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
+  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
+  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
+  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  importCloudflareResource: (
+    pid: string,
+    sid: string,
+    data: { kind: string; externalId: string; config?: Record<string, unknown> },
+  ) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deprovisionCloudflareResource: (pid: string, sid: string) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
 };
 
 // OAuth endpoints are browser redirects, not fetches — but they still have to

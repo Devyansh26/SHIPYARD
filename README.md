@@ -22,6 +22,10 @@ ours to hold.
   - `frontend` nodes deploy to **Vercel**, **Cloudflare Pages**, or **Microsoft Azure** (Static Web Apps / App Service).
   - `backend` nodes deploy to **Microsoft Azure** (App Service / Container Apps), **Render**, **Railway**, or a self-hosted **Docker** host you control via CMS/CDS.
   - `database` nodes reference a **Neon** (Postgres) or **MongoDB Atlas** store you already created — ShipYard never provisions or drops one.
+  - `resource` nodes are one **Cloudflare** service each (R2, D1, Workers KV,
+    Queues, Vectorize, Hyperdrive, TURN, Calls, Tunnels, DNS, Workers AI, AI
+    Gateway, Turnstile, Stream, Images, Durable Objects, Email Routing, or a
+    custom API call), created or attached in your own account.
 - **Unified MCP Server.** `mcp_server/` exposes all deployment platforms,
   environment variables, service links, logs, and Azure subscription selection
   over the Model Context Protocol (`stdio`).
@@ -39,7 +43,7 @@ run on its own.
 | Directory | Role | Port / Transport | Runtime |
 |---|---|---|---|
 | `frontend/` | React SPA — landing page, project list, cloud providers, canvas editor | `5173` | React 19 + Vite + Tailwind v4 + `@xyflow/react` |
-| `mern_backend/` | **Control API** — public REST backend + `src/integrations/` provider layer | `3001` | Node ESM (plain JS) + Express + `pg` |
+| `mern_backend/` | **Control API** — public REST backend + `src/integrations/` provider layer + `src/modules/cloudflare/` resource catalog | `3001` | Node ESM (plain JS) + Express + `pg` |
 | `mcp_server/` | **MCP Server** — unified AI agent interface over all deployment platforms | `stdio` | Node ESM + `@modelcontextprotocol/sdk` + `zod` |
 | `container_management/` | **CMS** — enqueues container jobs onto Redis | `8000` | FastAPI, flat modules |
 | `container_deploy/` | **CDS** — the worker that drives Docker | `8002` | FastAPI + asyncpg + redis-py |
@@ -75,6 +79,24 @@ mern_backend/src/integrations/
 └── index.js
 ```
 
+### Cloudflare resource nodes
+
+A `resource` canvas node is one Cloudflare service, and it says which one:
+`service_config.resourceKind` (`r2`, `d1`, `kv`, …) is written when the node is
+created and decides the node's name, icon and variables. The node UI reads the
+catalog from `GET /api/v1/cloudflare/catalog` and renders that single service —
+it never offers the full catalog as a dropdown, because switching kind under an
+existing node would contradict its own label and any link already wired to it.
+
+Every manifest in `mern_backend/src/modules/cloudflare/catalog/manifests/`
+declares its own noun (`bucket`, `namespace`, `DNS record`), permission, probe,
+create/import fields and env outputs, so buttons read "Create bucket" /
+"Attach existing" instead of a generic "Provision resource". A node created
+before kinds were stored keeps a one-time picker so it can be repaired.
+
+Pages deploys, token scopes and the GitHub App step are documented in
+[`mern_backend/src/modules/cloudflare/README.md`](mern_backend/src/modules/cloudflare/README.md).
+
 ---
 
 ## Documentation
@@ -83,6 +105,7 @@ mern_backend/src/integrations/
 |---|---|
 | **[API.md](API.md)** | Every endpoint, every external API, architecture flow, auth model, known gaps |
 | **[mcp_server/README.md](mcp_server/README.md)** | MCP server setup, token minting, client config, and available tools |
+| **[mern_backend/src/modules/cloudflare/README.md](mern_backend/src/modules/cloudflare/README.md)** | Cloudflare Pages deploys and the resource catalog (R2, D1, KV, …) |
 | **[container_management/README.md](container_management/README.md)** | The CMS ↔ CDS integration contract |
 | **[container_deploy/README.md](container_deploy/README.md)** | Worker internals |
 

@@ -27,6 +27,7 @@ const createSchema = z.object({
   // for a database, API_URL for a service). Validated as an env key in the
   // service so the error message matches the one the env routes give.
   varName: z.string().min(1).max(255).optional(),
+  envPrefix: z.string().max(64).optional(),
   scope: z.enum(SCOPES).optional(),
 }).strict().refine(
   (b) => Boolean(b.providerServiceId ?? b.databaseServiceId),

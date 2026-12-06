@@ -11,6 +11,7 @@ import { CloseIcon, ExternalIcon, GithubMark, TYPE_ICON, VercelMark } from '../c
 import { TYPE_META, inputCls } from '../lib/meta'
 import EnvVarsTab from './EnvVarsTab'
 import CloudflareConnect from './CloudflareConnect'
+import CloudflareResourcePanel from './CloudflareResourcePanel'
 import RailwayConnect from './RailwayConnect'
 import RenderConnect from './RenderConnect'
 import SettingsTab from './SettingsTab'
@@ -133,7 +134,9 @@ function PanelBody({
           service.serviceType === 'database'
             // A database node connects to Neon/Atlas, not to a deploy target.
             ? <DatabaseConnectionTab projectId={projectId} service={service} onSaved={onSaved} />
-            : <DeployConnectionTab projectId={projectId} service={service} onSaved={onSaved} />
+            : service.serviceType === 'resource'
+              ? <CloudflareResourcePanel projectId={projectId} service={service} onSaved={onSaved} />
+              : <DeployConnectionTab projectId={projectId} service={service} onSaved={onSaved} />
         )}
       </div>
     </>
@@ -286,25 +289,30 @@ function DeployTab({
   }
 
   if (!deployable) {
+    const isResource = service.serviceType === 'resource'
     return (
       <div className="space-y-3">
         <div className="rounded-xl border border-dashed border-line bg-sunken p-4">
-          <p className="text-[13px] font-medium text-ink">Databases are not provisioned here</p>
+          <p className="text-[13px] font-medium text-ink">
+            {isResource ? 'Cloudflare resources are managed on the Connection tab' : 'Databases are not provisioned here'}
+          </p>
           <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
-            ShipYard never creates or deletes a database — you create it in your own Neon
-            (Postgres) or MongoDB Atlas account and attach its connection string on the{' '}
+            {isResource
+              ? 'Provision or import your Cloudflare service (R2, D1, KV, TURN, Tunnel, etc.) on the '
+              : 'ShipYard never creates or deletes a database — you create it in your own Neon (Postgres) or MongoDB Atlas account and attach its connection string on the '}
             <button
               onClick={onNeedConnection}
               className="font-medium text-ink underline underline-offset-2"
             >
               Connection
             </button>{' '}
-            tab. There is nothing to deploy: the database already exists.
+            tab.
           </p>
         </div>
         <p className="text-[11px] leading-relaxed text-faint">
-          Once it is attached, drag from this node to a backend on the canvas and its connection
-          string is injected there as an environment variable.
+          {isResource
+            ? 'Once provisioned or imported, drag from this node to a backend or frontend on the canvas to inject its environment variables automatically.'
+            : 'Once it is attached, drag from this node to a backend on the canvas and its connection string is injected there as an environment variable.'}
         </p>
       </div>
     )

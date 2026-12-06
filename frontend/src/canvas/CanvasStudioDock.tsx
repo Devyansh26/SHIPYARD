@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { ServiceType } from '../lib/types'
 import {
   BackendIcon,
+  CloudflareMark,
   DatabaseIcon,
   FrontendIcon,
   HandIcon,
@@ -12,7 +13,7 @@ import {
 } from '../components/icons'
 import { Spinner } from '../components/ui'
 
-export type StudioTool = 'select' | 'pan' | 'frontend' | 'backend' | 'database' | 'wire'
+export type StudioTool = 'select' | 'pan' | 'frontend' | 'backend' | 'database' | 'resource' | 'wire'
 export type ViewMode = '2d' | '3d'
 
 type Props = {
@@ -79,7 +80,7 @@ export default function CanvasStudioDock({
   onToggleLock,
   onChangeViewMode,
 }: Props) {
-  const isCreationTool = activeTool === 'frontend' || activeTool === 'backend' || activeTool === 'database'
+  const isCreationTool = activeTool === 'frontend' || activeTool === 'backend' || activeTool === 'database' || activeTool === 'resource'
 
   return (
     <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2 px-3">
@@ -165,6 +166,16 @@ export default function CanvasStudioDock({
           onClick={() => onSelectTool('database')}
         >
           <DatabaseIcon size={18} />
+        </ToolButton>
+
+        <ToolButton
+          label="Cloudflare Resource"
+          shortcut="C"
+          active={activeTool === 'resource'}
+          busy={adding === 'resource'}
+          onClick={() => onSelectTool('resource')}
+        >
+          <CloudflareMark size={18} />
         </ToolButton>
 
         <ToolButton

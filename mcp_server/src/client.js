@@ -95,5 +95,15 @@ export function createShipyardClient({
       request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/links`),
     createServiceLink: (projectId, serviceId, payload) =>
       request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(serviceId)}/links`, payload),
+
+    // --- Cloudflare Catalog & Resources -------------------------------------
+    listCloudflareCatalog: () => request('GET', '/api/v1/cloudflare/catalog'),
+    getCloudflareCapabilities: () => request('GET', '/api/v1/connections/cloudflare/capabilities'),
+    discoverCloudflareResources: (kind) =>
+      request('GET', `/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
+    provisionCloudflareResource: (projectId, serviceId, payload) =>
+      request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/cloudflare/resources/${encodeURIComponent(serviceId)}/provision`, payload),
+    importCloudflareResource: (projectId, serviceId, payload) =>
+      request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/cloudflare/resources/${encodeURIComponent(serviceId)}/import`, payload),
   };
 }

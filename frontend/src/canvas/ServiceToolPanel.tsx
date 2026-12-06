@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import type { DeployTarget, DeployTargetOption, ServiceType } from '../lib/types'
+import type { CloudflareCatalogItem, DeployTarget, DeployTargetOption, ServiceType } from '../lib/types'
 import { TYPE_META, inputCls } from '../lib/meta'
 import {
   AzureMark,
@@ -98,6 +98,7 @@ export default function ServiceToolPanel({
 }) {
   const [targetsByType, setTargetsByType] = useState<Record<string, DeployTargetOption[]> | null>(null)
   const [loadingTargets, setLoadingTargets] = useState(false)
+  const [cfCatalog, setCfCatalog] = useState<CloudflareCatalogItem[] | null>(null)
   const [clickedTarget, setClickedTarget] = useState<DeployTarget | null>(null)
   const [selectedPresetId, setSelectedPresetId] = useState<string>(SERVICE_PRESETS[type][0]?.id ?? '')
   const [customName, setCustomName] = useState('')
@@ -117,6 +118,13 @@ export default function ServiceToolPanel({
   useEffect(() => {
     if (!targetsByType) void loadTargets()
   }, [targetsByType, loadTargets])
+
+  useEffect(() => {
+    if (type !== 'resource' || cfCatalog !== null) return
+    void api.cloudflareCatalog()
+      .then((r) => setCfCatalog((r.catalog ?? []) as CloudflareCatalogItem[]))
+      .catch(() => setCfCatalog([]))
+  }, [type, cfCatalog])
 
   // Reset per-tool selection cleanly when switching between Frontend / Backend / Database
   useEffect(() => {
@@ -143,7 +151,22 @@ export default function ServiceToolPanel({
     [targetOptions, clickedTarget],
   )
 
-  const presets = SERVICE_PRESETS[type]
+  const presets = useMemo(() => {
+    if (type === 'resource' && cfCatalog && cfCatalog.length > 0) {
+      return cfCatalog.map((item): ServicePreset => ({
+        id: `cf-${item.kind}`,
+        serviceType: 'resource',
+        label: item.label,
+        providerLabel: 'Cloudflare',
+        category: item.category,
+        iconKey: 'cloudflare',
+        defaultName: item.kind.replace(/_/g, '-'),
+        keywords: [item.kind, item.label.toLowerCase(), item.category],
+        configPatch: { resourceProvider: 'cloudflare', resourceKind: item.kind },
+      }))
+    }
+    return SERVICE_PRESETS[type]
+  }, [type, cfCatalog])
   const activePreset = useMemo(
     () => presets.find((p) => p.id === selectedPresetId) ?? presets[0],
     [presets, selectedPresetId],
@@ -155,7 +178,7 @@ export default function ServiceToolPanel({
 
   function spawnWithPreset(preset: ServicePreset) {
     if (busy) return
-    const targetToUse = type === 'database' ? null : (clickedTarget ?? preset.preferredTarget ?? effectiveTarget)
+    const targetToUse = type === 'database' || type === 'resource' ? null : (clickedTarget ?? preset.preferredTarget ?? effectiveTarget)
     onSpawn({
       serviceType: type,
       deployTarget: targetToUse,
@@ -168,7 +191,7 @@ export default function ServiceToolPanel({
     if (!canDragToCanvas) return
     const payload: DragNodePayload = {
       serviceType: type,
-      deployTarget: type === 'database' ? null : (clickedTarget ?? preset.preferredTarget ?? effectiveTarget),
+      deployTarget: type === 'database' || type === 'resource' ? null : (clickedTarget ?? preset.preferredTarget ?? effectiveTarget),
       presetId: preset.id,
       customName: customName.trim(),
     }
@@ -260,7 +283,7 @@ export default function ServiceToolPanel({
         <section>
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-muted">
-              {type === 'database' ? 'Services' : 'Presets'}
+              {type === 'database' || type === 'resource' ? 'Services' : 'Presets'}
             </span>
             <span className="font-mono text-[10px] text-faint">
               {canDragToCanvas ? 'click · drag' : 'click'}

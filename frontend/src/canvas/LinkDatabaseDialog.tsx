@@ -64,7 +64,8 @@ export default function LinkDatabaseDialog({
   if (!pending) return null
 
   const trimmed = varName.trim()
-  const invalid = trimmed !== '' && !KEY_RE.test(trimmed)
+  const isResource = pending.kind === 'resource'
+  const invalid = !isResource && trimmed !== '' && !KEY_RE.test(trimmed)
   const ProviderIcon = TYPE_ICON[pending.providerType]
   const ConsumerIcon = TYPE_ICON[pending.consumerType]
   const isUrl = pending.kind === 'url'
@@ -76,7 +77,7 @@ export default function LinkDatabaseDialog({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isUrl ? 'Link service URL' : 'Link database'}
+        aria-label={isResource ? 'Link Cloudflare resource' : isUrl ? 'Link service URL' : 'Link database'}
         className="w-full max-w-sm animate-fade-in rounded-2xl border border-line bg-surface p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.65)]"
       >
         <div className="flex items-center gap-2.5">

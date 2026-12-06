@@ -1,4 +1,39 @@
-export type ServiceType = 'frontend' | 'backend' | 'database'
+export type ServiceType = 'frontend' | 'backend' | 'database' | 'resource'
+
+export type CloudflareCatalogField = {
+  name: string
+  label: string
+  type: 'string' | 'select' | 'number' | 'password' | 'boolean' | 'json'
+  options?: string[]
+  required?: boolean
+  sensitive?: boolean
+  placeholder?: string
+}
+
+export type CloudflareCatalogItem = {
+  kind: string
+  category: string
+  label: string
+  /** What one of these is called in Cloudflare's own words: bucket, namespace, queue… */
+  resourceNoun: string
+  description: string
+  scope: 'account' | 'zone'
+  requiredPermissions: string[]
+  docsUrl: string
+  supportsProvision: boolean
+  supportsImport: boolean
+  supportsDeprovision: boolean
+  createFields: CloudflareCatalogField[]
+  importFields: CloudflareCatalogField[]
+  envOutputs: { key: string; sensitive: boolean; description: string }[]
+}
+
+export type CloudflareCapability = {
+  kind: string
+  status: 'ready' | 'missing_permission' | 'unpinned_account' | 'error'
+  requiredPermissions: string[]
+  detail?: string
+}
 
 export type User = {
   id: string

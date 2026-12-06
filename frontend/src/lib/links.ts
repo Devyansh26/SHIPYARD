@@ -8,7 +8,7 @@ import { suggestUrlVarName } from './meta'
  * receives it as an environment variable.
  */
 export type PendingLink = {
-  kind: 'database' | 'url'
+  kind: 'database' | 'url' | 'resource'
   providerServiceId: string
   providerName: string
   providerType: ServiceType
@@ -65,12 +65,32 @@ export function classifyEdge(
     consumerType: consumer.serviceType as 'backend' | 'frontend',
   })
 
+  // A resource node (Cloudflare R2/D1/TURN/Tunnel/etc.) can only ever be the provider.
+  const resPair = [
+    { res: source, consumer: target },
+    { res: target, consumer: source },
+  ].find(
+    ({ res, consumer }) =>
+      res.serviceType === 'resource'
+      && (consumer.serviceType === 'backend' || consumer.serviceType === 'frontend'),
+  )
+
+  if (resPair) {
+    const resourceKind = String((resPair.res.serviceConfig as Record<string, unknown> | undefined)?.resourceKind ?? 'cloudflare')
+    return {
+      kind: 'resource',
+      ...pair(resPair.res, resPair.consumer),
+      engine: resourceKind,
+      defaultVarName: '',
+    }
+  }
+
   // A database can only ever be the provider, so check that pairing first and
   // in both directions.
   const dbPair = [
     { db: source, consumer: target },
     { db: target, consumer: source },
-  ].find(({ db, consumer }) => db.serviceType === 'database' && consumer.serviceType !== 'database')
+  ].find(({ db, consumer }) => db.serviceType === 'database' && consumer.serviceType !== 'database' && consumer.serviceType !== 'resource')
 
   if (dbPair) {
     const engine = String(dbPair.db.serviceConfig?.engine ?? 'postgres')

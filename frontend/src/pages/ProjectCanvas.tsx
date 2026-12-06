@@ -31,6 +31,7 @@ const DEFAULT_NAME: Record<ServiceType, string> = {
   frontend: 'web',
   backend: 'api',
   database: 'db',
+  resource: 'cf-resource',
 }
 
 function fallbackPosition(index: number) {
@@ -419,6 +420,7 @@ function Canvas({ user, onLogout }: { user: User; onLogout: () => void }) {
       else if (k === 'f') selectTool('frontend')
       else if (k === 'b') selectTool('backend')
       else if (k === 'd') selectTool('database')
+      else if (k === 'c') selectTool('resource')
       else if (k === 'w') selectTool('wire')
       else if (k === 'l') setCanvasLocked((prev) => !prev)
       else if (e.key === 'Escape') {
@@ -487,7 +489,7 @@ function Canvas({ user, onLogout }: { user: User; onLogout: () => void }) {
   )
 
   const creationToolType: ServiceType | null =
-    activeTool === 'frontend' || activeTool === 'backend' || activeTool === 'database'
+    activeTool === 'frontend' || activeTool === 'backend' || activeTool === 'database' || activeTool === 'resource'
       ? activeTool
       : null
 

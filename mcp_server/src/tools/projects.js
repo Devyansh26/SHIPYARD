@@ -53,8 +53,8 @@ export function registerProjectTools(server, client) {
     {
       projectId: z.string().min(1).describe('SHIPYARD project ID'),
       name: z.string().min(2).max(64).describe('Service name'),
-      serviceType: z.enum(['frontend', 'backend', 'database']).describe('Service type'),
-      repository: z.string().min(1).describe('GitHub repository (owner/repo or URL)'),
+      serviceType: z.enum(['frontend', 'backend', 'database', 'resource']).describe('Service type'),
+      repository: z.string().min(1).optional().describe('GitHub repository (owner/repo or URL); optional for resource nodes'),
       branch: z.string().optional().describe('Git branch (default: main)'),
       rootDirectory: z.string().optional().describe('Monorepo subdirectory (default: .)'),
       buildCommand: z.string().optional().describe('Build command'),

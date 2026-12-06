@@ -14,6 +14,10 @@ import connectionRoutes from './modules/connections/routes.js';
 import renderConnectionRoutes from './modules/render/routes.js';
 import railwayConnectionRoutes from './modules/railway/routes.js';
 import cloudflareConnectionRoutes from './modules/cloudflare/routes.js';
+import {
+  cloudflareCatalogRouter,
+  cloudflareProjectResourceRouter,
+} from './modules/cloudflare/resources/routes.js';
 import deployTargetRoutes from './modules/targets/routes.js';
 import { serviceDeploymentRoutes, deploymentRoutes } from './modules/deployments/routes.js';
 import envVarRoutes from './modules/envvars/routes.js';
@@ -46,6 +50,7 @@ export function createApp() {
   app.use('/api/v1/connections/render', renderConnectionRoutes);
   app.use('/api/v1/connections/railway', railwayConnectionRoutes);
   app.use('/api/v1/connections/cloudflare', cloudflareConnectionRoutes);
+  app.use('/api/v1/cloudflare', cloudflareCatalogRouter);
   app.use('/api/v1/connections', connectionRoutes);
   // `/integrations` is an alias of `/connections` kept from the Azure branch —
   // same router, so either path works and neither client needs changing.
@@ -62,6 +67,8 @@ export function createApp() {
   app.use('/api/v1/projects/:projectId/services/:serviceId/env', envVarRoutes);
   // The connection string behind a `database` node (Neon / MongoDB Atlas).
   app.use('/api/v1/projects/:projectId/services/:serviceId/database', databaseRoutes);
+  // Cloudflare resource nodes (R2, D1, KV, TURN, Tunnels, etc.).
+  app.use('/api/v1/projects/:projectId/cloudflare/resources', cloudflareProjectResourceRouter);
   // Database bindings: wiring a backend to a database node injects its
   // connection string as an environment variable on the backend.
   app.use('/api/v1/projects/:projectId/services/:serviceId/links', linkRoutes);
