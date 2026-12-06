@@ -133,6 +133,44 @@ body {
   transform: translateY(0);
 }
 
+/* Heading reveal: the line rises out of its own baseline, like ink being
+   pulled across a plate. Same observer, different motion, because a display
+   heading sliding 12px reads as a template and a mask reads as typesetting.
+
+   Deliberately NOT `clip-path` on the observed element: a fully clipped box has
+   an empty intersection rect, so IntersectionObserver never reports it and the
+   heading stays hidden forever. The wrapper stays unclipped (it has the real
+   box) and the heading inside it moves. `padding-bottom`/negative margin give
+   the clip room for descenders so a tight leading never eats a `g`. */
+[data-reveal="mask"] {
+  opacity: 1;
+  transform: none;
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.16em;
+  margin-bottom: -0.16em;
+}
+[data-reveal="mask"] > * {
+  display: block;
+  transform: translateY(115%);
+  transition: transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-reveal="mask"][data-shown] > * {
+  transform: translateY(0);
+}
+
+/* Hairline that draws itself out from the left as its block arrives. Used for
+   the chart rules that separate the landing-page sections. */
+[data-reveal="rule"] {
+  opacity: 1;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-reveal="rule"][data-shown] {
+  transform: scaleX(1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after {
@@ -141,6 +179,26 @@ body {
     transition-duration: 0.01ms !important;
   }
   [data-reveal] { opacity: 1; transform: none; }
+  [data-reveal="mask"] > * { transform: none; }
+  [data-reveal="rule"] { transform: none; }
+}
+
+/* --- Chart plate type scale -------------------------------------------------
+   The architecture diagram is an SVG with a fixed viewBox, so its labels scale
+   with the container: at 308px wide on a phone an 8.5-unit label renders at
+   ~5px and stops being typography. These classes hold the labels legible by
+   growing them as the plate shrinks, and drop the finest sub-labels rather than
+   shrinking them into noise. */
+.chart-node-label { font-size: 14px; }
+.chart-node-sub { font-size: 10px; letter-spacing: 0.06em; }
+.chart-wire-label { font-size: 12px; }
+.chart-frame-label { font-size: 11px; letter-spacing: 0.2em; }
+
+@media (max-width: 640px) {
+  .chart-node-label { font-size: 17px; }
+  .chart-node-sub { display: none; }
+  .chart-wire-label { font-size: 17px; }
+  .chart-frame-label { font-size: 16px; }
 }
 
 /* --- React Flow, retinted to Warm Charcoal / Linen Daylight + Solar Amber --- */

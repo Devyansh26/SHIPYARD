@@ -5,71 +5,18 @@ import { backendUrl } from '../lib/backend'
 import { useReveal } from '../lib/hooks'
 import { useTheme } from '../lib/theme'
 import type { User } from '../lib/types'
-import { Button, Logo, Spinner, ThemeToggle } from '../components/ui'
-import {
-  CloudflareMark,
-  GithubMark,
-  MoonIcon,
-  RailwayMark,
-  RenderMark,
-  SunIcon,
-  VercelMark,
-} from '../components/icons'
+import { Logo, Spinner, ThemeToggle } from '../components/ui'
+import { GithubMark, MoonIcon, SunIcon } from '../components/icons'
 import LivingHarborCanvas, {
   PHASE_TARGETS,
   formatHarborClock,
   phaseFromTime,
   type HarborPhase,
 } from '../components/LivingHarborCanvas'
-
-const STEPS = [
-  {
-    n: '01.',
-    title: 'Connect your repository',
-    body: 'Discover branches and resolve commit SHAs directly from GitHub without granting write access.',
-  },
-  {
-    n: '02.',
-    title: 'Wire the service graph',
-    body: 'Arrange frontend, backend, and database nodes on a 2D canvas. Drawing edges injects URLs and encrypted credentials.',
-  },
-  {
-    n: '03.',
-    title: 'Bring your own cloud',
-    body: 'Deploy into Vercel, Cloudflare Pages, Render, Railway, Azure, or your own Docker host under your own billing.',
-  },
-  {
-    n: '04.',
-    title: 'Inspect in 2D or 3D',
-    body: 'Stream build status, pin every deployment to an exact commit SHA, and orbit your topology in warm 3D studio space.',
-  },
-]
-
-const PROVIDERS = [
-  { name: 'Vercel', role: 'Frontends & Next.js', icon: <VercelMark size={14} /> },
-  { name: 'Cloudflare Pages', role: 'Edge static & SPA', icon: <CloudflareMark size={15} /> },
-  { name: 'Render', role: 'Managed web services', icon: <RenderMark size={14} /> },
-  { name: 'Railway', role: 'Auto-detected services', icon: <RailwayMark size={14} /> },
-  {
-    name: 'Microsoft Azure',
-    role: 'App Service & Container Apps',
-    icon: (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <path d="M13.05 3.2 4.3 18.6h5.15l4.42-8.22 3.16 5.47H10.6l-1.56 2.75H20.8L13.05 3.2Z" />
-      </svg>
-    ),
-  },
-  {
-    name: 'Self-hosted Docker',
-    role: 'Zero-downtime container worker',
-    icon: (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
-        <path d="M8 9.5h8M8 14.5h5" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-]
+import { PlateHeading, SectionShell } from '../components/landing/SectionShell'
+import WorkflowRoute from '../components/landing/WorkflowRoute'
+import ArchitecturePlate from '../components/landing/ArchitecturePlate'
+import ProviderLedger from '../components/landing/ProviderLedger'
 
 function SunriseIcon({ size = 14 }: { size?: number }) {
   return (
@@ -407,194 +354,88 @@ export default function Landing({ user, loading }: { user: User | null; loading:
         </svg>
       </section>
 
-      {/* 4-step workflow grid */}
-      <section id="workflow" className="border-b border-line bg-page py-20">
-        <div className="mx-auto max-w-6xl px-5">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <p data-reveal className="text-xs font-medium tracking-wide text-accent">
-                Workflow
-              </p>
-              <h2
-                data-reveal
-                data-reveal-delay="50"
-                className="font-display mt-2 text-3xl font-semibold tracking-tight text-ink sm:text-4xl"
-              >
-                From repository to live fleet in four steps.
+      <SectionShell id="workflow" index="01" label="the route" topRule={false}>
+        <PlateHeading
+          index="01"
+          label="The route"
+          title={<>From repository to live fleet, in four legs.</>}
+          aside="No pipeline file to maintain. Every node maps to a real target or a real binding."
+        />
+        <WorkflowRoute />
+      </SectionShell>
+
+      <SectionShell id="architecture" index="02" label="below the waterline" tone="sunken">
+        <PlateHeading
+          index="02"
+          label="Below the waterline"
+          title={<>Built for infrastructure ownership.</>}
+          lede="ShipYard orchestrates. It never holds the runtime, proxies your traffic, or keeps the keys once a deployment is live. The dashed frame is the whole design."
+        />
+        <ArchitecturePlate />
+      </SectionShell>
+
+      <SectionShell id="providers" index="03" label="the manifest">
+        <PlateHeading
+          index="03"
+          label="The manifest"
+          title={<>One canvas across six runtimes.</>}
+          aside="Pick a target per service, not per project. Switching later keeps the old deployment running where it is."
+        />
+        <ProviderLedger />
+      </SectionShell>
+
+      {/* Final CTA: the page tears into a dark band, the same deckled edge the
+          hero uses, so the close belongs to the harbor rather than sitting in
+          another bordered card. */}
+      <section className="relative isolate mt-px bg-brand text-brand-fg">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1440 28"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 -top-px z-10 block h-4 w-full sm:h-5"
+        >
+          <path
+            d="M0,0 L1440,0 L1440,12 C1310,22 1190,6 1050,15 C910,24 760,8 610,16 C450,24 310,7 160,15 C80,19 30,11 0,14 Z"
+            fill="var(--color-page)"
+          />
+        </svg>
+
+        <div className="mx-auto max-w-6xl px-5 pb-20 pt-24 sm:pb-24 sm:pt-28">
+          <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-end">
+            <div data-reveal className="min-w-0">
+              <h2 className="font-display text-balance text-[clamp(1.9rem,4vw,3.1rem)] font-semibold leading-[1.02] tracking-[-0.035em]">
+                Put your first service
+                <br />
+                on the canvas.
               </h2>
-            </div>
-            <p data-reveal data-reveal-delay="90" className="max-w-sm text-sm text-muted">
-              No YAML boilerplate. Every service node maps cleanly to a real cloud target or database binding.
-            </p>
-          </div>
-
-          <ol className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((s, i) => (
-              <li key={s.n} data-reveal data-reveal-delay={i * 70} className="bg-surface p-6">
-                <span className="font-mono text-xs font-semibold tabular-nums text-accent">{s.n}</span>
-                <h3 className="font-display mt-3 text-lg font-semibold tracking-tight text-ink">
-                  {s.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted">{s.body}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      {/* Asymmetric bento architecture */}
-      <section id="architecture" className="bg-sunken py-20">
-        <div className="mx-auto max-w-6xl px-5">
-          <p data-reveal className="text-xs font-medium tracking-wide text-accent">
-            Architecture
-          </p>
-          <h2
-            data-reveal
-            data-reveal-delay="50"
-            className="font-display mt-2 max-w-2xl text-3xl font-semibold tracking-tight text-ink sm:text-4xl"
-          >
-            Built for infrastructure ownership.
-          </h2>
-
-          <div className="mt-12 grid gap-4 lg:grid-cols-3">
-            <div
-              data-reveal
-              className="flex flex-col justify-between rounded-2xl border border-line bg-surface p-7 lg:col-span-2"
-            >
-              <div>
-                <p className="font-mono text-xs text-accent">01. Zero Lock-In</p>
-                <h3 className="font-display mt-3 text-2xl font-semibold tracking-tight text-ink">
-                  Every deployment lives in your own account
-                </h3>
-                <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                  ShipYard never proxies your production traffic or holds your runtime hostage.
-                  Projects, containers, and static sites are created directly inside your Vercel,
-                  Render, Railway, Cloudflare, Azure, or private Docker host. Revoke ShipYard at any
-                  time and everything stays online.
-                </p>
-              </div>
-              <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-4 font-mono text-xs text-muted">
-                <span>AES-256-GCM token vault</span>
-                <span aria-hidden="true" className="text-line-strong">·</span>
-                <span>Zero plaintext token egress</span>
-                <span aria-hidden="true" className="text-line-strong">·</span>
-                <span>Per-service target switching</span>
-              </div>
-            </div>
-
-            <div
-              data-reveal
-              data-reveal-delay="70"
-              className="flex flex-col justify-between rounded-2xl border border-line bg-surface p-7"
-            >
-              <div>
-                <p className="font-mono text-xs text-accent">02. Typed Edges</p>
-                <h3 className="font-display mt-3 text-xl font-semibold tracking-tight text-ink">
-                  Draw a wire, inject the credential
-                </h3>
-                <p className="mt-3 text-sm leading-relaxed text-muted">
-                  Connecting a database to a backend writes its encrypted connection string as an
-                  environment variable. Connecting a backend to a frontend injects its live URL.
-                </p>
-              </div>
-              <p className="mt-6 font-mono text-xs text-faint">
-                DATABASE_URL · VITE_API_URL · NEXT_PUBLIC_API_URL
+              <p className="mt-4 max-w-[42ch] text-[14.5px] leading-relaxed opacity-70">
+                Open the workspace, pick a repository, drop your nodes, and deploy into your own
+                account. Revoke access whenever you like; nothing stops serving.
               </p>
             </div>
 
-            <div
-              data-reveal
-              data-reveal-delay="120"
-              className="rounded-2xl border border-line bg-surface p-7"
-            >
-              <p className="font-mono text-xs text-accent">03. Dual Canvas</p>
-              <h3 className="font-display mt-3 text-xl font-semibold tracking-tight text-ink">
-                2D layout &amp; 3D topology
-              </h3>
-              <p className="mt-3 text-sm leading-relaxed text-muted">
-                Wire services and inspect logs in the 2D graph, then switch to 3D topology to
-                inspect live cluster state in warm studio space.
-              </p>
-            </div>
-
-            <div
-              data-reveal
-              data-reveal-delay="160"
-              className="rounded-2xl border border-line bg-surface p-7 lg:col-span-2"
-            >
-              <p className="font-mono text-xs text-accent">04. Commit Precision</p>
-              <h3 className="font-display mt-3 text-xl font-semibold tracking-tight text-ink">
-                Know what commit is live before you click deploy
-              </h3>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                Every deployable node resolves branch HEAD against its latest deployment SHA, shows
-                commit metadata, and streams deployment status transitions until traffic switches
-                over cleanly.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Supported targets */}
-      <section id="providers" className="border-t border-line bg-page py-20">
-        <div className="mx-auto max-w-6xl px-5">
-          <p data-reveal className="text-xs font-medium tracking-wide text-accent">
-            Supported targets
-          </p>
-          <h2
-            data-reveal
-            data-reveal-delay="50"
-            className="font-display mt-2 text-3xl font-semibold tracking-tight text-ink"
-          >
-            One canvas across six deployment runtimes.
-          </h2>
-
-          <div className="mt-10 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-            {PROVIDERS.map((p, i) => (
-              <div
-                key={p.name}
-                data-reveal
-                data-reveal-delay={i * 50}
-                className="flex items-center gap-3.5 bg-surface p-5"
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-line bg-sunken text-ink">
-                  {p.icon}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">{p.name}</p>
-                  <p className="truncate text-xs text-muted">{p.role}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Final CTA */}
-      <section className="border-t border-line bg-sunken py-20">
-        <div data-reveal className="mx-auto max-w-6xl px-5">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-line bg-surface p-8 sm:flex-row sm:items-center sm:p-10">
-            <div>
-              <h2 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-                Put your first service on the canvas.
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-muted">
-                Open the workspace, pick a repository, drop your nodes, and deploy to your own account.
-              </p>
-            </div>
-            <div className="shrink-0">
+            <div data-reveal data-reveal-delay="70" className="shrink-0">
               {user ? (
-                <Link to="/projects">
-                  <Button>Open dashboard →</Button>
+                <Link
+                  to="/projects"
+                  className="group inline-flex items-center gap-2.5 rounded-full bg-brand-fg px-5 py-2.5 text-[13.5px] font-medium text-brand transition hover:opacity-90"
+                >
+                  Open dashboard
+                  <span aria-hidden className="transition-transform duration-200 group-hover:translate-x-0.5">
+                    &rarr;
+                  </span>
                 </Link>
               ) : (
-                <a href={OAUTH.github}>
-                  <Button>
-                    <GithubMark size={15} /> Continue with GitHub
-                  </Button>
+                <a
+                  href={OAUTH.github}
+                  className="group inline-flex items-center gap-2.5 rounded-full bg-brand-fg px-5 py-2.5 text-[13.5px] font-medium text-brand transition hover:opacity-90"
+                >
+                  <GithubMark size={14} /> Continue with GitHub
                 </a>
               )}
+              <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.18em] opacity-65">
+                self-hosted · bring your own cloud
+              </p>
             </div>
           </div>
         </div>
