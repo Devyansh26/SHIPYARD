@@ -17,8 +17,7 @@ Last verified against the tree on **2026-11-25**.
 - [Counts at a glance](#counts-at-a-glance)
 - [Architecture flow](#architecture-flow)
 - [Control API (`:3001`)](#control-api-3001)
-- [Container Management Service (`:8000`)](#container-management-service-8000)
-- [Container Deploy Service (`:8002`)](#container-deploy-service-8002)
+- [Container Management Service (`:8000`)](#container-management-service-8000)- [Container Deploy Service (`:8002`)](#container-deploy-service-8002)
 - [External APIs consumed](#external-apis-consumed)
 - [Non-HTTP integrations](#non-http-integrations)
 - [Authentication summary](#authentication-summary)
@@ -44,14 +43,14 @@ authenticate with shared secrets.
 
 ## Counts at a glance
 
-### Endpoints this platform exposes — **75**
+### Endpoints this platform exposes — **93**
 
 | Service | Session auth | Internal (shared secret) | Unauthenticated | Total |
 |---|---|---|---|---|
-| Control API | 55 | 2 | 4 | **61** |
+| Control API | 73 | 2 | 4 | **79** |
 | CMS | 0 | 4 | 2 | **6** |
 | CDS | 0 | 6 | 2 | **8** |
-| **Total** | **55** | **12** | **8** | **75** |
+| **Total** | **73** | **12** | **8** | **93** |
 
 The 8 unauthenticated endpoints are six `/health` + `/ready` liveness probes
 (two per service) and the two GitHub OAuth entry points, which cannot require a
@@ -59,7 +58,7 @@ session because they are what establishes one. Every other Control API endpoint
 is behind the session cookie; every CMS and CDS endpoint that does real work is
 behind a shared secret.
 
-### Third-party endpoints consumed — **33**
+### Third-party endpoints consumed — **80**
 
 | Provider | Endpoints | Transport |
 |---|---|---|
@@ -67,6 +66,7 @@ behind a shared secret.
 | Vercel | 14 | HTTPS REST (+1 browser redirect for integration install) |
 | Render | 12 | HTTPS REST — **no browser redirect**: Render has no third-party OAuth app programme, so the credential is a pasted API key |
 | Railway | **1** | HTTPS **GraphQL** — one endpoint carrying 15 operations. No browser redirect; the credential is a pasted API token |
+| Cloudflare | **47** | HTTPS REST on `/client/v4` — Pages, Workers, R2, D1, KV, Queues, Vectorize, Hyperdrive, TURN, Calls, Tunnels, DNS, Workers AI, AI Gateway, Turnstile, Stream, Images, Durable Objects, Email Routing. **No browser redirect**: a scoped API token is pasted |
 | MongoDB Atlas | **0** | none — connection strings are format-checked only, never dialled |
 | Neon / Postgres | 0 | not HTTP — the Postgres wire protocol, see below |
 
@@ -366,7 +366,7 @@ callback required.
 ## Control API (`:3001`)
 
 Base path `/api/v1`. Session auth is the `shipyard_session` cookie (httpOnly JWT,
-7 days, no refresh). **61 endpoints.**
+7 days, no refresh). **79 endpoints.**
 
 ### Ops — 2, unauthenticated
 
@@ -411,6 +411,9 @@ Rate limited: 120 req / 15 min across `/auth`, plus 60 / 15 min on the OAuth pai
 
 Render's connection endpoints are **not** here — they live in their own router
 so the integration stays in one folder. See [Render](#render--5) below.
+Cloudflare's and Railway's are mounted in the same pattern, at
+`/connections/cloudflare` and `/connections/railway`; see
+[Cloudflare](#cloudflare--6-connections-2-catalog-3-resources) below.
 
 ### Deploy targets — 1
 
@@ -479,6 +482,50 @@ With several visible and none pinned, deploying answers
 `409 RAILWAY_PROJECT_REQUIRED` naming the options. A token that can see no
 projects answers `409 RAILWAY_NO_PROJECTS` — ShipYard deliberately does not
 create one, so that it never owns anything in the user's account.
+
+### Cloudflare — 6 connections, 2 catalog, 3 resources
+
+Cloudflare is the only integration with two faces: it deploys `frontend`
+services to Pages (and `backend` services to Workers), and it backs the
+non-deployable `resource` node type. Both share one API-token connection;
+Cloudflare has no self-serve OAuth registration, so a scoped token the user
+creates in their own dashboard is the practical path, verified against
+`GET /accounts` before storage.
+
+**Connections — `/connections/cloudflare`**
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/connections/cloudflare/options` | Pages framework presets and build defaults. Credential-free — the Settings form needs them before a connection exists. |
+| `GET` | `/connections/cloudflare` | Connected account identity and the accounts the token can reach. `404 CLOUDFLARE_NOT_CONNECTED` when there is none. |
+| `POST` | `/connections/cloudflare/token` | Verify and store an API token. Optional `accountId`. One reachable account is pinned automatically; several leave the connection unpinned and answer `409 CLOUDFLARE_ACCOUNT_REQUIRED` rather than guessing. `400 CLOUDFLARE_ACCOUNT_MISMATCH` if the pin is unreachable. |
+| `PATCH` | `/connections/cloudflare/account` | Pin the account resources and Pages projects are created in. |
+| `GET` | `/connections/cloudflare/capabilities` | Per-service probe: `ready`, `missing_permission`, `unpinned_account` or `error`, with the permissions each kind needs. 403 → `missing_permission`; 401 → `unauthorized`; 404 → `ready` (the endpoint is reachable, just empty). |
+| `DELETE` | `/connections/cloudflare` | Revoke (status → `revoked`, row kept). Everything already created keeps running. |
+
+**Catalog & resources — `/cloudflare`, `/projects/:p/cloudflare/resources`**
+
+One manifest per Cloudflare service (18 kinds: R2, D1, KV, Queues, Vectorize,
+Hyperdrive, TURN, Calls, Tunnel, DNS record, Workers AI, AI Gateway, Turnstile,
+Stream, Images, Durable Objects, Email Routing, `custom_api`). Each declares its
+`createFields` / `importFields`, the permissions it needs, a probe path, and the
+env vars it produces.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cloudflare/catalog` | Every manifest, credential-free: `kind`, `category`, `label`, `resourceNoun`, `description`, `requiredPermissions`, `docsUrl`, `supportsProvision` / `supportsImport` / `supportsDeprovision`, `createFields`, `importFields`, `envOutputs`. The node UI renders one of these — it never offers the catalog as a picker. |
+| `GET` | `/cloudflare/discover/:kind` | List what already exists in the connected account, for the "attach existing" path. |
+| `POST` | `/projects/:p/cloudflare/resources/:s/provision` | `{ kind, config }`. Creates the resource remotely and writes `service_config.cloudflareResource` (`externalId`, `displayName`, `endpoint`, `meta`, encrypted `secretsRef`, `mode: 'provisioned'`). `201`. `400 PROVISION_NOT_SUPPORTED` for kinds that only support import. |
+| `POST` | `/projects/:p/cloudflare/resources/:s/import` | `{ kind, externalId, config }`. Attaches an existing resource; `mode: 'imported'`. `400 IMPORT_NOT_SUPPORTED` otherwise. |
+| `DELETE` | `/projects/:p/cloudflare/resources/:s/deprovision` | Deletes it in Cloudflare. `{ deprovisioned: false, reason }` when nothing is attached or the kind cannot be deleted remotely. |
+
+All four are session-authenticated. Provision and import require an active
+connection with a pinned account, and a service of `serviceType: 'resource'`
+(`400 NOT_A_RESOURCE_SERVICE` otherwise). Deleting the canvas node never
+touches the account — only the explicit `deprovision` call does.
+
+`custom_api` is the escape hatch for any v4 endpoint without a manifest: it
+calls a `{accountId}`-templated path and maps response JSON paths to env keys.
 
 ### Projects — 5
 
@@ -731,6 +778,40 @@ A deploy costs roughly 6–8 operations. `429` → `RAILWAY_RATE_LIMITED` with t
 retry hint; `401`/"Not Authorized" → `RAILWAY_UNAUTHORIZED`; "not found" →
 `RAILWAY_NOT_FOUND`; anything else → `502 RAILWAY_API_ERROR`; a transport
 failure → `504 RAILWAY_UNREACHABLE`.
+
+### Cloudflare — 47 endpoints on `/client/v4`
+
+One API base, `https://api.cloudflare.com/client/v4`, reached with a scoped API
+token the user creates in their own dashboard (Cloudflare has no self-serve OAuth
+registration). The same token backs two different jobs:
+
+- **Pages deploys** (`frontend`): `/accounts/{a}/pages/projects[/{name}]`, its
+  `deployments`, and `…/deployments/{id}/history/logs`.
+- **Workers** (`backend`): `/accounts/{a}/workers/scripts…`, `subdomain`,
+  `secrets`, `deployments`.
+- **Resource nodes** (`resource`): the remaining 40-odd paths — R2 buckets, D1
+  databases, KV namespaces, Queues, Vectorize indexes, Hyperdrive configs, TURN
+  keys, Calls apps, `cfd_tunnel` and its configurations/token, `zones/{z}/dns_records`,
+  Workers AI model search, AI Gateway gateways, Turnstile `challenges/widgets`,
+  Stream keys, Images stats, Durable Object namespaces, Email Routing rules.
+- **Connection**: `/user/tokens/verify` (does the token work?) and `/accounts`
+  (which accounts it reaches, so the connection can be pinned to one).
+
+Two shape quirks the client depends on:
+
+1. **An HTTP 200 can carry `success: false`.** Every response is wrapped in
+   `{ success, errors[], messages[], result }`, and Cloudflare does not always
+   use an error status for a logical failure. `call()` checks `success` as well
+   as `res.ok` — the same trap as Railway's GraphQL errors arriving in a 200.
+2. **Creating a Pages deployment is `multipart/form-data`, not JSON.** `branch`
+   and `commit_hash` go in a form body; sent as JSON they are accepted and then
+   ignored, which quietly deploys the branch tip instead of the resolved commit.
+
+Errors are mapped from Cloudflare's **numeric codes**, not its HTTP status: an
+invalid token answers **403 with code 9109**, and treating that as a permission
+problem sends people to audit a token that is simply wrong. `10000`, `9109`,
+`6003` and `6111` all map to `CLOUDFLARE_UNAUTHORIZED`; a genuine 403 maps to
+`CLOUDFLARE_FORBIDDEN` and names the permission the failing call needed.
 
 ### MongoDB Atlas — 0 endpoints
 
