@@ -13,7 +13,7 @@ import LivingHarborCanvas, {
   phaseFromTime,
   type HarborPhase,
 } from '../components/LivingHarborCanvas'
-import { PlateHeading, SectionShell } from '../components/landing/SectionShell'
+import { ChartRuler, PlateHeading, SectionShell } from '../components/landing/SectionShell'
 import WorkflowRoute from '../components/landing/WorkflowRoute'
 import ArchitecturePlate from '../components/landing/ArchitecturePlate'
 import ProviderLedger from '../components/landing/ProviderLedger'
@@ -354,27 +354,52 @@ export default function Landing({ user, loading }: { user: User | null; loading:
         </svg>
       </section>
 
-      <SectionShell id="workflow" index="01" label="the route" topRule={false}>
+      {/* Graduated edge of the chart: latitude ticks that pass a fixed marker
+          once the hero has scrolled away. Hidden below xl, where there is no
+          margin to put it in. */}
+      <ChartRuler />
+
+      <SectionShell
+        id="workflow"
+        index="01"
+        label="the route"
+        phase={currentPhase}
+        cycleTime={cycleTime}
+        topRule={false}
+      >
         <PlateHeading
           index="01"
           label="The route"
           title={<>From repository to live fleet, in four legs.</>}
           aside="No pipeline file to maintain. Every node maps to a real target or a real binding."
         />
-        <WorkflowRoute />
+        <WorkflowRoute phase={currentPhase} />
       </SectionShell>
 
-      <SectionShell id="architecture" index="02" label="below the waterline" tone="sunken">
+      <SectionShell
+        id="architecture"
+        index="02"
+        label="below the waterline"
+        phase={currentPhase}
+        cycleTime={cycleTime}
+        tone="sunken"
+      >
         <PlateHeading
           index="02"
           label="Below the waterline"
           title={<>Built for infrastructure ownership.</>}
           lede="ShipYard orchestrates. It never holds the runtime, proxies your traffic, or keeps the keys once a deployment is live. The dashed frame is the whole design."
         />
-        <ArchitecturePlate />
+        <ArchitecturePlate phase={currentPhase} />
       </SectionShell>
 
-      <SectionShell id="providers" index="03" label="the manifest">
+      <SectionShell
+        id="providers"
+        index="03"
+        label="the manifest"
+        phase={currentPhase}
+        cycleTime={cycleTime}
+      >
         <PlateHeading
           index="03"
           label="The manifest"
@@ -400,7 +425,55 @@ export default function Landing({ user, loading }: { user: User | null; loading:
           />
         </svg>
 
-        <div className="mx-auto max-w-6xl px-5 pb-20 pt-24 sm:pb-24 sm:pt-28">
+        {/* Horizon: the same 24-hour clock the hero runs. At dusk and night the
+            band carries stars and a low moon; by day it is a bare waterline with
+            the sun already down. Decorative, but never random. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          {(currentPhase === 'dusk' || currentPhase === 'night') && (
+            <div className="absolute inset-0">
+              {[
+                [8, 18, 0], [22, 9, 1.4], [34, 26, 2.6], [46, 12, 0.8], [58, 22, 3.2],
+                [70, 7, 1.9], [82, 20, 2.2], [91, 12, 0.5], [15, 34, 3.6], [66, 33, 1.1],
+              ].map(([left, top, delay]) => (
+                <span
+                  key={`${left}-${top}`}
+                  className="absolute size-px bg-brand-fg animate-[twinkle_7s_ease-in-out_infinite]"
+                  style={{ left: `${left}%`, top: `${top}%`, animationDelay: `${delay}s` }}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Sun or moon, low on the same arc either way. */}
+          <span
+            className={`absolute right-[12%] top-16 block size-10 rounded-full ${
+              currentPhase === 'dusk' || currentPhase === 'night'
+                ? 'bg-brand-fg/85 shadow-[0_0_40px_10px_rgba(245,239,230,0.18)]'
+                : 'bg-accent/80 shadow-[0_0_60px_16px_rgba(194,89,10,0.22)]'
+            }`}
+          />
+
+          <svg
+            viewBox="0 0 1440 220"
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 bottom-0 h-40 w-full sm:h-56"
+          >
+            <path
+              d="M0 168 C240 128 470 196 720 164 C970 132 1200 194 1440 154 L1440 220 L0 220 Z"
+              fill="currentColor"
+              opacity="0.06"
+            />
+            <path
+              d="M0 196 C260 168 500 214 740 192 C980 170 1220 210 1440 188"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1"
+              opacity="0.18"
+            />
+          </svg>
+        </div>
+
+        <div className="relative mx-auto max-w-6xl px-5 pb-20 pt-24 sm:pb-24 sm:pt-28">
           <div className="flex flex-col items-start justify-between gap-10 md:flex-row md:items-end">
             <div data-reveal className="min-w-0">
               <h2 className="font-display text-balance text-[clamp(1.9rem,4vw,3.1rem)] font-semibold leading-[1.02] tracking-[-0.035em]">
@@ -438,6 +511,18 @@ export default function Landing({ user, loading }: { user: User | null; loading:
               </p>
             </div>
           </div>
+
+          {/* Ships log, closing the page the way the chart opened it. */}
+          <p className="mt-16 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-brand-fg/15 pt-4 font-mono text-[9.5px] uppercase tracking-[0.18em] opacity-70">
+            <span>{formatHarborClock(cycleTime)} local</span>
+            <span aria-hidden>·</span>
+            <span>{currentPhase}</span>
+            <span aria-hidden>·</span>
+            <span>wind 12 kt</span>
+            <span aria-hidden>·</span>
+            <span>depth 40 m</span>
+            <span className="ml-auto hidden sm:inline">shipyard</span>
+          </p>
         </div>
       </section>
 

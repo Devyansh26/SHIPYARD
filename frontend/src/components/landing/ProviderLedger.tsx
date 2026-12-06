@@ -37,8 +37,8 @@ const TARGETS: {
  */
 export default function ProviderLedger() {
   return (
-    <div className="mt-10">
-      <div className="hidden grid-cols-[2rem_1.5rem_minmax(0,1fr)_11rem] items-center gap-4 border-y border-line py-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-faint sm:grid">
+    <div className="relative mt-10">
+      <div className="hidden grid-cols-[2rem_1.5rem_minmax(0,1fr)_11rem] items-center gap-4 border-y border-line py-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-muted sm:grid">
         <span>#</span>
         <span aria-hidden />
         <span>runtime</span>
@@ -70,6 +70,24 @@ export default function ProviderLedger() {
           </li>
         ))}
       </ul>
+
+      {/* A customs stamp on the manifest, below the last entry and turned a few
+          degrees, the way a clearance mark lands on a real one. One instance in
+          the whole page: a second would make it a texture. */}
+      <div className="mt-6 flex justify-end" data-reveal data-reveal-delay="120">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none -rotate-6 select-none rounded-md border border-accent/40 px-3 py-2 text-center [border-double]"
+          style={{ borderWidth: 3 }}
+        >
+          <span className="block font-mono text-[10px] uppercase leading-tight tracking-[0.22em] text-accent/85">
+            Cleared
+          </span>
+          <span className="mt-1 block font-mono text-[7.5px] uppercase leading-tight tracking-[0.16em] text-accent/60">
+            your accounts
+          </span>
+        </div>
+      </div>
     </div>
   )
 }
