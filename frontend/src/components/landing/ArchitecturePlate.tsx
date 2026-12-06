@@ -133,7 +133,7 @@ export default function ArchitecturePlate({ phase }: { phase: HarborPhase }) {
               vercel · cloudflare · azure
             </text>
             <circle cx="352" cy="72" r="2.4" className="fill-nominal" />
-            <text x="342" y="96" textAnchor="end" className="chart-node-sub fill-faint font-mono">live</text>
+            <text x="342" y="76" textAnchor="end" className="chart-node-sub fill-faint font-mono">live</text>
           </g>
 
           {/* api */}
@@ -196,12 +196,12 @@ export default function ArchitecturePlate({ phase }: { phase: HarborPhase }) {
             </text>
           </g>
 
-          {/* Key, in the plate's own corner. */}
+          {/* Key, in the plate's own corner, clear of the beacon's beam. */}
           <g className="chart-node-sub fill-faint font-mono">
-            <circle cx="40" cy="330" r="2.4" className="fill-nominal" />
-            <text x="50" y="333">in service</text>
-            <line x1="112" y1="330" x2="128" y2="330" className="stroke-accent" strokeWidth="1.2" />
-            <text x="134" y="333">typed edge</text>
+            <circle cx="290" cy="338" r="2.4" className="fill-nominal" />
+            <text x="300" y="341">in service</text>
+            <line x1="378" y1="338" x2="394" y2="338" className="stroke-accent" strokeWidth="1.2" />
+            <text x="400" y="341">typed edge</text>
           </g>
 
           <text x="26" y="390" className="chart-frame-label fill-faint font-mono">

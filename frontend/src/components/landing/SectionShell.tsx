@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatHarborClock, type HarborPhase } from '../LivingHarborCanvas'
 
 /**
@@ -68,7 +68,7 @@ function PlateInstrument({
 
       {/* Graduated rule: the chart's edge, scaled down to a margin. */}
       <span className="mt-2.5 flex flex-col gap-[3px]">
-        {[10, 6, 6, 6, 10, 6, 6, 6, 10].map((w, i) => (
+        {[10, 6, 6, 10, 6, 6, 10].map((w, i) => (
           <span
             key={i}
             className={`block h-px ${w === 10 ? 'bg-line-strong' : 'bg-line'}`}
@@ -104,80 +104,85 @@ function PlateInstrument({
 }
 
 /**
- * The graduated edge of the whole chart, pinned to the left of the viewport
- * once the hero has left.
+ * The graduated edge of the charted stretch.
  *
- * It is the one piece of the page with no content in it: latitude ticks that
- * scroll past a fixed marker, the way the edge of a chart does while you move
- * over it. Only shown where there is real margin to put it (xl and up), so it
- * never crowds the column.
+ * Absolute, not fixed, and a child of the block it measures: the rule therefore
+ * begins at the first plate and stops at the last one, instead of running the
+ * length of the viewport forever. Both ends carry a cap line, the way a ruled
+ * edge on a chart closes at its last graduation.
+ *
+ * The marker sits at the viewport's centre line inside that span, so it travels
+ * exactly once from end to end as the reader crosses the chart.
  */
 export function ChartRuler() {
-  const [y, setY] = useState(0)
-
-  const read = useCallback(() => {
-    setY(window.scrollY)
-  }, [])
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [progress, setProgress] = useState(0)
 
   useEffect(() => {
+    const el = ref.current
+    const region = el?.parentElement
+    if (!el || !region) return
+
     let frame = 0
-    const schedule = () => {
-      if (frame) return
-      frame = window.requestAnimationFrame(() => { frame = 0; read() })
+    const measure = () => {
+      frame = 0
+      const rect = region.getBoundingClientRect()
+      if (rect.height <= 0) return
+      const travelled = window.innerHeight / 2 - rect.top
+      setProgress(Math.min(1, Math.max(0, travelled / rect.height)))
     }
+    const schedule = () => {
+      if (frame === 0) frame = window.requestAnimationFrame(measure)
+    }
+    schedule()
     window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
     return () => {
       window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [read])
+  }, [])
 
-  // Latitude reads south down the edge: decorative, but with a direction, so the
-  // numbers move instead of flickering. Derived from the marker's own position
-  // so the readout always agrees with the tick it is sitting next to.
-  const scrollable = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
-  const progress = Math.min(100, (y / scrollable) * 100)
-  const degrees = 54 - (progress / 100) * 30
-  // Only once the hero has gone: the hero is the one surface this page must not
-  // draw on top of.
-  const active = y > window.innerHeight * 0.85
+  const visible = progress > 0.001 && progress < 0.999
 
   return (
     <div
+      ref={ref}
       aria-hidden
-      className={`pointer-events-none fixed left-4 top-0 z-10 hidden h-dvh w-6 select-none transition-opacity duration-500 xl:block ${
-        active ? 'opacity-100' : 'opacity-0'
-      }`}
+      className="pointer-events-none absolute bottom-0 left-4 top-0 hidden w-6 select-none xl:block"
     >
       <div className="absolute inset-y-0 left-0 w-px bg-line" />
-      {Array.from({ length: 26 }, (_, i) => {
-        const major = i % 5 === 0
+      {/* End caps: the rule closes at both ends rather than bleeding off. */}
+      <span className="absolute -top-px left-0 h-px w-5 bg-line-strong" />
+      <span className="absolute -bottom-px left-0 h-px w-5 bg-line-strong" />
+
+      {Array.from({ length: 17 }, (_, i) => {
+        const major = i % 4 === 0
         return (
           <span key={i}>
             <span
-              className={`absolute left-0 h-px ${major ? 'w-3 bg-line-strong' : 'w-1.5 bg-line'}`}
-              style={{ top: `${(i / 25) * 100}%` }}
+              className={`absolute left-0 h-px ${major ? 'w-2.5 bg-line-strong' : 'w-1.5 bg-line'}`}
+              style={{ top: `${(i / 16) * 100}%` }}
             />
-            {major && i < 25 && (
+            {major && i > 0 && i < 16 && (
               <span
-                className="absolute left-4 font-mono text-[8.5px] tabular-nums text-faint"
-                style={{ top: `calc(${(i / 25) * 100}% - 4px)` }}
+                className="absolute left-3.5 font-mono text-[8px] tabular-nums text-faint"
+                style={{ top: `calc(${(i / 16) * 100}% - 4px)` }}
               >
-                {54 - (i / 5) * 6}°
+                {Math.round(54 - (i / 16) * 30)}°
               </span>
             )}
           </span>
         )
       })}
+
       <span
-        className="absolute left-0 flex items-center gap-1.5"
-        style={{ top: `${progress}%`, transition: 'top 120ms linear' }}
+        className="absolute left-0 flex items-center gap-1"
+        style={{ top: `${progress * 100}%`, opacity: visible ? 1 : 0, transition: 'top 120ms linear, opacity 300ms ease' }}
       >
-        <span className="block h-px w-4 bg-accent" />
-        <span className="block size-1.5 -translate-x-3 rounded-full bg-accent" />
-        <span className="ml-1 whitespace-nowrap font-mono text-[8.5px] uppercase tracking-[0.1em] text-muted">
-          {degrees.toFixed(0)}°
-        </span>
+        <span className="block h-px w-3.5 bg-accent" />
+        <span className="block size-1.5 rounded-full bg-accent" />
       </span>
     </div>
   )

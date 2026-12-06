@@ -13,6 +13,7 @@ import LivingHarborCanvas, {
   phaseFromTime,
   type HarborPhase,
 } from '../components/LivingHarborCanvas'
+import HarborAudioToggle from '../components/HarborAudioToggle'
 import { ChartRuler, PlateHeading, SectionShell } from '../components/landing/SectionShell'
 import WorkflowRoute from '../components/landing/WorkflowRoute'
 import ArchitecturePlate from '../components/landing/ArchitecturePlate'
@@ -272,6 +273,11 @@ export default function Landing({ user, loading }: { user: User | null; loading:
                 </svg>
               )}
             </button>
+
+            {/* The dock owns the time of day; the sound of that time of day
+                belongs beside it, off until asked for. */}
+            <div className={`my-0.5 h-px w-4 ${isNightLike ? 'bg-[#F7F3EC]/14' : 'bg-[#1C1917]/10'}`} />
+            <HarborAudioToggle phase={currentPhase} isNightLike={isNightLike} />
           </div>
         </div>
 
@@ -354,60 +360,61 @@ export default function Landing({ user, loading }: { user: User | null; loading:
         </svg>
       </section>
 
-      {/* Graduated edge of the chart: latitude ticks that pass a fixed marker
-          once the hero has scrolled away. Hidden below xl, where there is no
-          margin to put it in. */}
-      <ChartRuler />
+      {/* The charted stretch of the page. The rule down the left edge belongs to
+          this block, not to the viewport, so it has a beginning and an end. */}
+      <div className="relative">
+        <ChartRuler />
 
-      <SectionShell
-        id="workflow"
-        index="01"
-        label="the route"
-        phase={currentPhase}
-        cycleTime={cycleTime}
-        topRule={false}
-      >
-        <PlateHeading
+        <SectionShell
+          id="workflow"
           index="01"
-          label="The route"
-          title={<>From repository to live fleet, in four legs.</>}
-          aside="No pipeline file to maintain. Every node maps to a real target or a real binding."
-        />
-        <WorkflowRoute phase={currentPhase} />
-      </SectionShell>
+          label="the route"
+          phase={currentPhase}
+          cycleTime={cycleTime}
+          topRule={false}
+        >
+          <PlateHeading
+            index="01"
+            label="The route"
+            title={<>From repository to live fleet, in four legs.</>}
+            aside="No pipeline file to maintain. Every node maps to a real target or a real binding."
+          />
+          <WorkflowRoute phase={currentPhase} />
+        </SectionShell>
 
-      <SectionShell
-        id="architecture"
-        index="02"
-        label="below the waterline"
-        phase={currentPhase}
-        cycleTime={cycleTime}
-        tone="sunken"
-      >
-        <PlateHeading
+        <SectionShell
+          id="architecture"
           index="02"
-          label="Below the waterline"
-          title={<>Built for infrastructure ownership.</>}
-          lede="ShipYard orchestrates. It never holds the runtime, proxies your traffic, or keeps the keys once a deployment is live. The dashed frame is the whole design."
-        />
-        <ArchitecturePlate phase={currentPhase} />
-      </SectionShell>
+          label="below the waterline"
+          phase={currentPhase}
+          cycleTime={cycleTime}
+          tone="sunken"
+        >
+          <PlateHeading
+            index="02"
+            label="Below the waterline"
+            title={<>Built for infrastructure ownership.</>}
+            lede="ShipYard orchestrates. It never holds the runtime, proxies your traffic, or keeps the keys once a deployment is live. The dashed frame is the whole design."
+          />
+          <ArchitecturePlate phase={currentPhase} />
+        </SectionShell>
 
-      <SectionShell
-        id="providers"
-        index="03"
-        label="the manifest"
-        phase={currentPhase}
-        cycleTime={cycleTime}
-      >
-        <PlateHeading
+        <SectionShell
+          id="providers"
           index="03"
-          label="The manifest"
-          title={<>One canvas across six runtimes.</>}
-          aside="Pick a target per service, not per project. Switching later keeps the old deployment running where it is."
-        />
-        <ProviderLedger />
-      </SectionShell>
+          label="the manifest"
+          phase={currentPhase}
+          cycleTime={cycleTime}
+        >
+          <PlateHeading
+            index="03"
+            label="The manifest"
+            title={<>One canvas across six runtimes.</>}
+            aside="Pick a target per service, not per project. Switching later keeps the old deployment running where it is."
+          />
+          <ProviderLedger />
+        </SectionShell>
+      </div>
 
       {/* Final CTA: the page tears into a dark band, the same deckled edge the
           hero uses, so the close belongs to the harbor rather than sitting in
@@ -432,8 +439,8 @@ export default function Landing({ user, loading }: { user: User | null; loading:
           {(currentPhase === 'dusk' || currentPhase === 'night') && (
             <div className="absolute inset-0">
               {[
-                [8, 18, 0], [22, 9, 1.4], [34, 26, 2.6], [46, 12, 0.8], [58, 22, 3.2],
-                [70, 7, 1.9], [82, 20, 2.2], [91, 12, 0.5], [15, 34, 3.6], [66, 33, 1.1],
+                [8, 18, 0], [24, 10, 1.4], [38, 26, 2.6], [52, 13, 0.8],
+                [68, 22, 3.2], [84, 9, 1.9], [92, 24, 2.2], [16, 33, 3.6],
               ].map(([left, top, delay]) => (
                 <span
                   key={`${left}-${top}`}
@@ -446,7 +453,7 @@ export default function Landing({ user, loading }: { user: User | null; loading:
 
           {/* Sun or moon, low on the same arc either way. */}
           <span
-            className={`absolute right-[12%] top-16 block size-10 rounded-full ${
+            className={`absolute right-[12%] top-16 block size-8 rounded-full ${
               currentPhase === 'dusk' || currentPhase === 'night'
                 ? 'bg-brand-fg/85 shadow-[0_0_40px_10px_rgba(245,239,230,0.18)]'
                 : 'bg-accent/80 shadow-[0_0_60px_16px_rgba(194,89,10,0.22)]'

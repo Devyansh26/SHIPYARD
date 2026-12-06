@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { usePrefersReducedMotion, useScrollProgress } from '../../lib/hooks'
 import type { HarborPhase } from '../LivingHarborCanvas'
 
@@ -34,10 +35,9 @@ const LEGS = [
 
 /** Soundings, scattered like a chart's depth marks. Decorative by design. */
 const SOUNDINGS = [
-  { depth: '12', top: '12%', right: '2%' },
-  { depth: '8', top: '38%', right: '9%' },
-  { depth: '5', top: '63%', right: '1%' },
-  { depth: '17', top: '86%', right: '6%' },
+  { depth: '12', top: '14%', right: '-1.6rem' },
+  { depth: '5', top: '52%', right: '-2.7rem' },
+  { depth: '17', top: '84%', right: '-1.9rem' },
 ]
 
 /** Where along the plotted course the vessel has reached, 0 → 1. */
@@ -62,10 +62,26 @@ export default function WorkflowRoute({ phase }: { phase: HarborPhase }) {
   const reduced = usePrefersReducedMotion()
   const p = reduced ? 1 : drawn(progress)
 
+  // Where the course has to stop: the last station's dot, not the bottom of the
+  // column. Legs differ in height, so this is measured rather than assumed.
+  const lastLeg = useRef<HTMLLIElement | null>(null)
+  const [endInset, setEndInset] = useState(40)
+  useEffect(() => {
+    const el = lastLeg.current
+    if (!el) return
+    const measure = () => setEndInset(Math.max(10, el.offsetHeight - 10))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   return (
     <div ref={ref} className="relative mt-12">
-      {/* Soundings live in the outer margin, faint enough to read as texture. */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 hidden lg:block">
+      {/* Soundings live in the outer margin, faint enough to read as texture.
+          Anchored to the column's right edge with negative offsets so the marks
+          sit in the page gutter instead of on top of the leg copy. */}
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 hidden xl:block">
         {SOUNDINGS.map((s) => (
           <span
             key={s.depth}
@@ -79,7 +95,11 @@ export default function WorkflowRoute({ phase }: { phase: HarborPhase }) {
 
       <ol className="relative">
         {/* The course: dashed bearing line underneath, inked part on top. */}
-        <span aria-hidden className="absolute bottom-8 left-2.5 top-2 w-px">
+        <span
+          aria-hidden
+          className="absolute left-2.5 top-2 w-px"
+          style={{ bottom: endInset }}
+        >
           <span className="absolute inset-0 bg-line-strong/60 [mask-image:repeating-linear-gradient(to_bottom,black_0_3px,transparent_3px_9px)]" />
           <span
             className="absolute inset-x-0 top-0 bg-accent"
@@ -103,6 +123,7 @@ export default function WorkflowRoute({ phase }: { phase: HarborPhase }) {
         {LEGS.map((leg, i) => (
           <li
             key={leg.n}
+            ref={i === LEGS.length - 1 ? lastLeg : undefined}
             data-reveal
             data-reveal-delay={i * 60}
             className="relative grid gap-2 pb-11 pl-10 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-baseline md:gap-x-10"

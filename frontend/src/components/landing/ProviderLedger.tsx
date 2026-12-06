@@ -83,7 +83,7 @@ export default function ProviderLedger() {
           <span className="block font-mono text-[10px] uppercase leading-tight tracking-[0.22em] text-accent/85">
             Cleared
           </span>
-          <span className="mt-1 block font-mono text-[7.5px] uppercase leading-tight tracking-[0.16em] text-accent/60">
+          <span className="mt-1.5 block font-mono text-[7.5px] uppercase leading-tight tracking-[0.16em] text-accent/60">
             your accounts
           </span>
         </div>
