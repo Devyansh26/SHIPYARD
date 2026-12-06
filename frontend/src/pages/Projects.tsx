@@ -34,7 +34,6 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
   useEffect(() => { void load() }, [load])
 
   useEffect(() => {
-    // Repo list powers the picker; a failure here is not fatal to the page.
     api.repos().then((r) => setRepos(r.data ?? [])).catch(() => setRepos([]))
   }, [])
 
@@ -43,7 +42,6 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
     setCreating(true)
     try {
       const r = await api.createProject({ name: name.trim(), githubUrl: githubUrl.trim() })
-      // Straight to the canvas — adding services is the next thing you want.
       navigate(`/projects/${r.project.id}`)
     } catch (e) {
       setError(
@@ -56,7 +54,6 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
     }
   }
 
-  // Picking a repo also seeds the project name, which is what you'd type anyway.
   function pickRepo(fullName: string) {
     const repo = repos.find((r) => r.full_name === fullName)
     if (!repo) { setGithubUrl(''); return }
@@ -67,22 +64,27 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
   const canCreate = name.trim().length >= 2 && githubUrl.trim().length > 0 && !creating
 
   return (
-    <div className="min-h-dvh">
-      <TopBar user={user} onLogout={onLogout} />
+    <div className="min-h-dvh bg-page">
+      <TopBar user={user} onLogout={onLogout}>
+        <span className="shrink-0 text-line-strong">/</span>
+        <span className="text-sm font-medium text-ink">Projects</span>
+      </TopBar>
 
       <main className="mx-auto max-w-6xl px-5 py-10">
         {vercelFlag && (
           <div
-            className={`mb-6 flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px] ${
+            className={`mb-6 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px] ${
               vercelFlag === 'connected'
-                ? 'border-line bg-sunken text-ink'
+                ? 'border-line bg-surface text-ink'
                 : 'border-danger/30 bg-danger-soft text-danger'
             }`}
           >
-            <span className={`size-2 shrink-0 rounded-full ${vercelFlag === 'connected' ? 'bg-ink' : 'bg-danger'}`} />
-            {vercelFlag === 'connected'
-              ? 'Vercel connected. Open a project and deploy a frontend node.'
-              : 'Vercel authorization was cancelled.'}
+            <span className={`size-2 shrink-0 rounded-[2px] ${vercelFlag === 'connected' ? 'bg-nominal' : 'bg-danger'}`} />
+            <span>
+              {vercelFlag === 'connected'
+                ? 'Vercel connected. Open a project and deploy a frontend node.'
+                : 'Vercel authorization was cancelled.'}
+            </span>
             <button
               onClick={() => { params.delete('vercel'); setParams(params, { replace: true }) }}
               className="ml-auto text-faint transition hover:text-ink"
@@ -95,16 +97,18 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
 
         {azureFlag && (
           <div
-            className={`mb-6 flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px] ${
+            className={`mb-6 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px] ${
               azureFlag === 'connected'
-                ? 'border-line bg-sunken text-ink'
+                ? 'border-line bg-surface text-ink'
                 : 'border-danger/30 bg-danger-soft text-danger'
             }`}
           >
-            <span className={`size-2 shrink-0 rounded-full ${azureFlag === 'connected' ? 'bg-ink' : 'bg-danger'}`} />
-            {azureFlag === 'connected'
-              ? 'Microsoft Azure connected. Select your preferred subscription below.'
-              : 'Microsoft Azure authorization was cancelled.'}
+            <span className={`size-2 shrink-0 rounded-[2px] ${azureFlag === 'connected' ? 'bg-nominal' : 'bg-danger'}`} />
+            <span>
+              {azureFlag === 'connected'
+                ? 'Microsoft Azure connected. Select your preferred subscription below.'
+                : 'Microsoft Azure authorization was cancelled.'}
+            </span>
             <button
               onClick={() => { params.delete('azure'); setParams(params, { replace: true }) }}
               className="ml-auto text-faint transition hover:text-ink"
@@ -115,17 +119,29 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
           </div>
         )}
 
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Projects</h1>
-        <p className="mt-1 text-sm text-muted">
-          A project is one repository and the graph of services you deploy from it.
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
+          <div>
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-ink">Projects</h1>
+            <p className="mt-1 text-sm text-muted">
+              A project binds a GitHub repository to a graph of deployable services and databases.
+            </p>
+          </div>
+          {!loading && (
+            <p className="font-mono text-xs tabular-nums text-faint">
+              {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+            </p>
+          )}
+        </div>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[360px_1fr] lg:items-start">
-          {/* ----------------------------------------------------- create card */}
+          {/* Create project panel */}
           <section className="rounded-2xl border border-line bg-surface p-5">
-            <h2 className="text-sm font-semibold text-ink">New project</h2>
-            <div className="mt-4 space-y-4">
-              <Field label="Repository" hint="Required — this is the repo your services build from.">
+            <h2 className="font-display text-base font-semibold tracking-tight text-ink">New project</h2>
+            <p className="mt-0.5 text-xs text-faint">
+              Select a repository to launch an empty topology canvas.
+            </p>
+            <div className="mt-5 space-y-4">
+              <Field label="Repository" hint="Required — services in this project build from this repo.">
                 <select
                   className={inputCls}
                   value={repos.find((r) => r.html_url === githubUrl)?.full_name ?? ''}
@@ -144,7 +160,7 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
 
               <Field label="Or paste a GitHub URL">
                 <input
-                  className={inputCls}
+                  className={`${inputCls} font-mono text-[13px]`}
                   placeholder="https://github.com/you/repo"
                   value={githubUrl}
                   onChange={(e) => setGithubUrl(e.target.value)}
@@ -171,7 +187,7 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
             </div>
           </section>
 
-          {/* ------------------------------------------------------- the list */}
+          {/* Project list */}
           <section>
             {loading ? (
               <div className="flex items-center gap-2 py-16 text-sm text-faint">
@@ -180,21 +196,26 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
             ) : projects.length === 0 ? (
               <EmptyState
                 title="No projects yet"
-                body="Create one on the left. You'll land straight on its canvas, where you can add frontend, backend and database nodes."
+                body="Create one on the left. You'll land straight on its canvas, where you can add frontend, backend, and database nodes."
               />
             ) : (
-              <ul className="grid gap-3 sm:grid-cols-2">
+              <ul className="grid gap-3.5 sm:grid-cols-2">
                 {projects.map((p) => (
                   <li key={p.id}>
                     <Link
                       to={`/projects/${p.id}`}
-                      className="group block rounded-2xl border border-line bg-surface p-5 transition hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_18px_40px_-28px_rgba(0,0,0,0.35)]"
+                      className="group flex h-full flex-col justify-between rounded-2xl border border-line bg-surface p-5 transition duration-150 hover:-translate-y-0.5 hover:border-accent/70 hover:shadow-[0_18px_36px_-26px_rgba(194,89,10,0.28)]"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-ink">{p.name}</span>
-                        <span className="ml-auto text-faint transition group-hover:translate-x-0.5 group-hover:text-ink">→</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="size-2 shrink-0 rounded-[2px] bg-accent" />
+                        <span className="font-display truncate text-base font-semibold tracking-tight text-ink">
+                          {p.name}
+                        </span>
+                        <span className="ml-auto font-mono text-xs text-faint transition group-hover:translate-x-0.5 group-hover:text-accent">
+                          →
+                        </span>
                       </div>
-                      <p className="mt-1.5 truncate font-mono text-[11px] text-faint">
+                      <p className="mt-3 truncate font-mono text-[11.5px] text-faint">
                         {p.githubUrl?.replace(/^https?:\/\/(www\.)?github\.com\//, '') ?? 'no repository'}
                       </p>
                     </Link>

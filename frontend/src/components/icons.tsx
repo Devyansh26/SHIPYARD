@@ -140,7 +140,7 @@ export function MoonIcon({ size = 16, className }: IconProps) {
 export function GithubMark({ size = 16, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden>
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-2.91-.88-2.91-2.9 0-.58.21-1.07.55-1.45-.05-.14-.24-.69.05-1.44 0 0 .6-.19 1.97.56A4.6 4.6 0 0 1 8 3.87c.62 0 1.25.08 1.84.25 1.37-.76 1.97-.56 1.97-.56.29.75.1 1.3.05 1.44.34.38.55.87.55 1.45 0 2.03-1.14 2.7-2.92 2.9.3.26.56.76.56 1.54 0 1.11-.01 2-.01 2.27 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+      <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" />
     </svg>
   )
 }
@@ -179,3 +179,126 @@ export function RenderMark({ size = 13, className }: IconProps) {
     </svg>
   )
 }
+
+export function AzureMark({ size = 13, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+      <path d="M13.05 3.2 4.3 18.6h5.15l4.42-8.22 3.16 5.47H10.6l-1.56 2.75H20.8L13.05 3.2Z" />
+    </svg>
+  )
+}
+
+export function DockerMark({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M8 9.5h8M8 14.5h5" />
+    </svg>
+  )
+}
+
+export function LockIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <rect x="5" y="11" width="14" height="9.5" rx="2" />
+      <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+    </svg>
+  )
+}
+
+export function UnlockIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <rect x="5" y="11" width="14" height="9.5" rx="2" />
+      <path d="M8 11V7.5a4 4 0 0 1 7.6-1.7" />
+    </svg>
+  )
+}
+
+export function HandIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M18 11V6a1.5 1.5 0 0 0-3 0v4" />
+      <path d="M15 9.5V4.5a1.5 1.5 0 0 0-3 0V10" />
+      <path d="M12 9.5V5.5a1.5 1.5 0 0 0-3 0v6.5" />
+      <path d="M9 12.5 7.2 10.7a1.5 1.5 0 0 0-2.1 2.1l3.6 5.5A4.8 4.8 0 0 0 12.7 20.5h2.1a4.7 4.7 0 0 0 4.7-4.7V11a1.5 1.5 0 0 0-3 0" />
+    </svg>
+  )
+}
+
+export function PointerIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="m5.5 3.5 13 6.6-5.7 1.8-2.4 5.6-4.9-14Z" />
+    </svg>
+  )
+}
+
+export function WireArrowIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M4.5 17.5C8.5 17.5 10 6.5 15 6.5h4.5" />
+      <path d="m16 3.5 3.5 3-3.5 3" />
+      <circle cx="4.5" cy="17.5" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function GripIcon({ size = 12, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden>
+      <circle cx="5.5" cy="4" r="1.1" />
+      <circle cx="10.5" cy="4" r="1.1" />
+      <circle cx="5.5" cy="8" r="1.1" />
+      <circle cx="10.5" cy="8" r="1.1" />
+      <circle cx="5.5" cy="12" r="1.1" />
+      <circle cx="10.5" cy="12" r="1.1" />
+    </svg>
+  )
+}
+
+export function SearchIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <circle cx="11" cy="11" r="6.75" />
+      <path d="m16 16 4.25 4.25" />
+    </svg>
+  )
+}
+
+export function BucketIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M5.5 7h13l-1.3 11.5a2 2 0 0 1-2 1.75H8.8a2 2 0 0 1-2-1.75L5.5 7Z" />
+      <path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7" />
+    </svg>
+  )
+}
+
+export function CacheIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <path d="M13 2.5 5.5 13h6l-1 8.5L18.5 11h-6l.5-8.5Z" />
+    </svg>
+  )
+}
+
+export function EmailIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+      <path d="m3.5 6.5 8.5 6 8.5-6" />
+    </svg>
+  )
+}
+
+export function WorkerIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...base(size, className)}>
+      <circle cx="12" cy="12" r="7.5" />
+      <path d="M12 8v4.2l2.8 1.6" />
+    </svg>
+  )
+}
+
+

@@ -86,8 +86,8 @@ function PanelBody({
           <Icon size={18} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[14.5px] font-semibold leading-tight text-ink">{service.name}</h2>
-          <p className="mt-0.5 text-[11px] text-faint">{meta.label}</p>
+          <h2 className="font-display truncate text-[15px] font-semibold leading-tight text-ink">{service.name}</h2>
+          <p className="mt-0.5 font-mono text-[11px] text-faint">{meta.label.toLowerCase()}</p>
         </div>
         <button
           onClick={onClose}
@@ -98,7 +98,7 @@ function PanelBody({
         </button>
       </header>
 
-      <nav className="flex gap-0.5 border-b border-line px-2 pt-1.5">
+      <nav className="flex gap-1 border-b border-line px-3 pt-1.5">
         {([
           ['settings', 'Settings'],
           ['env', 'Variables'],
@@ -108,8 +108,8 @@ function PanelBody({
           <button
             key={key}
             onClick={() => setTab(key)}
-            className={`-mb-px shrink-0 rounded-t-lg border-b-2 px-2.5 py-2 text-[12.5px] font-medium transition ${
-              tab === key ? 'border-ink text-ink' : 'border-transparent text-faint hover:text-muted'
+            className={`-mb-px shrink-0 border-b-2 px-2.5 py-2 text-[12.5px] font-medium transition ${
+              tab === key ? 'border-accent text-ink' : 'border-transparent text-faint hover:text-muted'
             }`}
           >
             {label}
@@ -629,11 +629,11 @@ function ContainerTargetTab({
         ) : (
           <div className="rounded-xl border border-line bg-sunken p-3.5">
             <div className="flex items-center gap-2">
-              <span className={`size-2 rounded-full ${target?.reachable ? 'bg-ink' : 'bg-danger'}`} />
+              <span className={`size-2 rounded-[2px] ${target?.reachable ? 'bg-nominal' : 'bg-danger'}`} />
               <span className="text-[13px] font-semibold text-ink">
                 {target?.reachable ? 'Connected' : 'Unreachable'}
               </span>
-              <span className="ml-auto rounded border border-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
+              <span className="ml-auto font-mono text-[10.5px] text-faint">
                 self-hosted
               </span>
             </div>
@@ -729,9 +729,9 @@ function ConnectionTab({
         {connection ? (
           <div className="rounded-xl border border-line bg-sunken p-3.5">
             <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full bg-ink" />
+              <span className="size-2 rounded-[2px] bg-nominal" />
               <span className="text-[13px] font-semibold text-ink">Connected</span>
-              <span className="ml-auto rounded border border-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
+              <span className="ml-auto font-mono text-[10.5px] text-faint">
                 {connection.scope}
               </span>
             </div>
@@ -966,11 +966,11 @@ function DatabaseConnectionTab({
         {attached && (
           <div className="rounded-xl border border-line bg-sunken p-3.5">
             <div className="flex items-center gap-2">
-              <span className={`size-2 rounded-full ${attached.decryptable ? 'bg-ink' : 'bg-danger'}`} />
+              <span className={`size-2 rounded-[2px] ${attached.decryptable ? 'bg-nominal' : 'bg-danger'}`} />
               <span className="text-[13px] font-semibold text-ink">
                 {attached.decryptable ? 'Attached' : 'Cannot decrypt'}
               </span>
-              <span className="ml-auto rounded border border-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
+              <span className="ml-auto font-mono text-[10.5px] text-faint">
                 {attached.provider.kind}
               </span>
             </div>
@@ -1140,7 +1140,7 @@ function LinkedDatabases({
             <li key={l.providerServiceId} className="rounded-xl border border-line bg-sunken p-3">
               <div className="flex items-center gap-2">
                 <code className="truncate font-mono text-[11.5px] font-medium text-ink">{l.varName}</code>
-                <span className="ml-auto shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-faint">
+                <span className="ml-auto shrink-0 font-mono text-[10.5px] text-faint">
                   {l.kind === 'url' ? (l.providerServiceType ?? 'url') : (l.engine ?? 'db')}
                 </span>
               </div>

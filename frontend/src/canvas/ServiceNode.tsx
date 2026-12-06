@@ -1,28 +1,37 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import type { Deployment, Service } from '../lib/types'
+import { providerOf, type Deployment, type Service } from '../lib/types'
 import { StatusDot } from '../components/ui'
-import { ExternalIcon, TYPE_ICON } from '../components/icons'
+import { BucketIcon, CacheIcon, EmailIcon, ExternalIcon, TYPE_ICON } from '../components/icons'
 import { TYPE_META } from '../lib/meta'
 
-/** Node data must be index-signature compatible for React Flow's generics,
- *  so this is a type alias (not an interface). */
 export type ServiceNodeData = {
   service: Service
   latest: Deployment | null
+  isWireSource?: boolean
 }
 
 export type ServiceFlowNode = Node<ServiceNodeData, 'service'>
 
-/**
- * A node is just a glyph. The DOM box is exactly the 64px tile so edge handles
- * hug the icon; the name and repo hang below it, outside the box, which keeps
- * the canvas readable at low zoom without the nodes becoming cards.
- */
 export default function ServiceNode({ data, selected }: NodeProps<ServiceFlowNode>) {
-  const { service, latest } = data
+  const { service, latest, isWireSource } = data
   const meta = TYPE_META[service.serviceType]
-  const Icon = TYPE_ICON[service.serviceType]
+  const resourceKind = typeof service.serviceConfig?.resourceKind === 'string'
+    ? service.serviceConfig.resourceKind
+    : null
+  const resourceCategory = typeof service.serviceConfig?.resourceCategory === 'string'
+    ? service.serviceConfig.resourceCategory
+    : null
+
+  const Icon = resourceKind === 'r2' || resourceKind === 's3'
+    ? BucketIcon
+    : resourceKind === 'redis'
+      ? CacheIcon
+      : resourceKind === 'resend'
+        ? EmailIcon
+        : TYPE_ICON[service.serviceType]
+
   const live = latest?.status === 'healthy' && latest.url ? latest.url : null
+  const idleSubLabel = resourceCategory ?? providerOf(service) ?? meta.label.toLowerCase()
 
   return (
     <div className="group relative">
@@ -30,18 +39,18 @@ export default function ServiceNode({ data, selected }: NodeProps<ServiceFlowNod
       <Handle type="source" position={Position.Right} title="Drag to connect" />
 
       <div
-        title={`${service.name} · ${meta.label}`}
+        title={`${service.name} · ${idleSubLabel}`}
         className={[
           'relative grid size-16 place-items-center rounded-2xl border bg-surface transition duration-150',
-          selected
-            ? 'border-ink text-ink shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-ink)_10%,transparent),0_12px_28px_-18px_rgba(0,0,0,0.5)]'
-            : 'border-line text-muted shadow-[0_4px_14px_-10px_rgba(0,0,0,0.4)] group-hover:-translate-y-0.5 group-hover:border-line-strong group-hover:text-ink group-hover:shadow-[0_12px_26px_-16px_rgba(0,0,0,0.45)]',
+          selected || isWireSource
+            ? 'border-accent text-ink shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-accent)_18%,transparent),0_14px_30px_-16px_rgba(194,89,10,0.42)]'
+            : 'border-line text-muted shadow-[0_6px_18px_-12px_rgba(28,25,23,0.4)] group-hover:-translate-y-0.5 group-hover:border-line-strong group-hover:text-ink group-hover:shadow-[0_14px_28px_-16px_rgba(28,25,23,0.45)]',
         ].join(' ')}
       >
-        <Icon size={26} />
+        <Icon size={25} />
 
-        {/* state marker, lifted off the tile edge with a ring of page colour */}
-        <span className="absolute -right-1 -top-1 rounded-full bg-page p-0.5">
+        {/* state marker */}
+        <span className="absolute -right-1 -top-1 rounded-md bg-page p-0.5">
           <StatusDot status={latest?.status ?? null} />
         </span>
 
@@ -52,20 +61,21 @@ export default function ServiceNode({ data, selected }: NodeProps<ServiceFlowNod
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
             title={live}
-            className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-line bg-surface text-muted opacity-0 transition hover:border-ink hover:text-ink group-hover:opacity-100"
+            className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-md border border-line bg-surface text-muted opacity-0 transition hover:border-accent hover:text-accent group-hover:opacity-100"
           >
             <ExternalIcon size={11} />
           </a>
         )}
       </div>
 
-      {/* Labels sit outside the node box on purpose — see the comment above. */}
-      <div className="pointer-events-none absolute left-1/2 top-full w-[150px] -translate-x-1/2 pt-2 text-center">
-        <p className="truncate text-[12.5px] font-medium leading-tight text-ink">{service.name}</p>
-        <p className="mt-0.5 truncate text-[10.5px] leading-tight text-faint">
+      <div className="pointer-events-none absolute left-1/2 top-full w-[156px] -translate-x-1/2 pt-2 text-center">
+        <p className="font-display truncate text-[13px] font-semibold leading-tight text-ink">
+          {service.name}
+        </p>
+        <p className="mt-0.5 truncate font-mono text-[10.5px] leading-tight text-faint">
           {latest
-            ? (latest.status === 'healthy' ? meta.label : latest.status)
-            : meta.label}
+            ? (latest.status === 'healthy' ? idleSubLabel : latest.status)
+            : idleSubLabel}
         </p>
       </div>
     </div>

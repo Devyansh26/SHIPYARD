@@ -1132,7 +1132,7 @@ function CloudflareFields({
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-sunken p-3">
           <input
             type="checkbox"
-            className="mt-0.5 size-3.5 shrink-0 accent-current"
+            className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
             checked={form.cfBuildCaching}
             onChange={(e) => setBool('cfBuildCaching')(e.target.checked)}
           />
@@ -1252,7 +1252,7 @@ function RailwayFields({
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-sunken p-3">
           <input
             type="checkbox"
-            className="mt-0.5 size-3.5 shrink-0 accent-current"
+            className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
             checked={form.railwaySleepApplication}
             onChange={(e) => setBool('railwaySleepApplication')(e.target.checked)}
           />

@@ -159,11 +159,11 @@ export default function RailwayConnect({ onConnectedChange }: {
     <div className="space-y-3">
       <div className="rounded-xl border border-line bg-sunken p-3.5">
         <div className="flex items-center gap-2">
-          <span className={`size-2 rounded-full ${connection.error ? 'bg-danger' : 'bg-ink'}`} />
+          <span className={`size-2 rounded-[2px] ${connection.error ? 'bg-danger' : 'bg-nominal'}`} />
           <span className="text-[13px] font-semibold text-ink">
             {connection.error ? 'Needs attention' : 'Connected'}
           </span>
-          <span className="ml-auto rounded border border-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-faint">
+          <span className="ml-auto font-mono text-[10.5px] text-faint">
             project
           </span>
         </div>

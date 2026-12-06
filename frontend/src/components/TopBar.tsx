@@ -26,14 +26,14 @@ function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-lg border border-line bg-surface py-1 pl-1 pr-2 transition hover:bg-raised"
+        className="flex items-center gap-2 rounded-lg border border-line bg-surface py-1 pl-1 pr-2.5 transition hover:border-line-strong hover:bg-raised"
         aria-haspopup="menu"
         aria-expanded={open}
       >
         {user.github?.avatar_url ? (
           <img src={user.github.avatar_url} alt="" className="size-6 rounded-md" />
         ) : (
-          <span className="grid size-6 place-items-center rounded-md bg-raised text-[10px] font-semibold text-ink">
+          <span className="grid size-6 place-items-center rounded-md bg-raised font-mono text-[10px] font-semibold text-ink">
             {user.username.slice(0, 2).toUpperCase()}
           </span>
         )}
@@ -44,13 +44,22 @@ function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-50 mt-1.5 w-52 animate-pop rounded-xl border border-line bg-surface p-1 shadow-[0_18px_44px_-24px_rgba(0,0,0,0.35)]"
+          className="absolute right-0 top-full z-50 mt-1.5 w-56 animate-pop rounded-xl border border-line bg-surface p-1.5 shadow-[0_20px_48px_-24px_rgba(0,0,0,0.45)]"
         >
           <div className="px-2.5 py-2">
             <p className="truncate text-[13px] font-medium text-ink">{user.username}</p>
-            <p className="mt-0.5 text-[11px] text-faint">{user.noOfDeployments} deployments</p>
+            <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
+              {user.noOfDeployments} {user.noOfDeployments === 1 ? 'deployment' : 'deployments'}
+            </p>
           </div>
           <div className="my-1 h-px bg-line" />
+          <Link
+            to="/projects"
+            onClick={() => setOpen(false)}
+            className="block rounded-lg px-2.5 py-1.5 text-[13px] text-muted transition hover:bg-raised hover:text-ink"
+          >
+            Projects
+          </Link>
           <Link
             to="/debug"
             onClick={() => setOpen(false)}
@@ -74,12 +83,8 @@ export function TopBar({
   user, onLogout, children, tight,
 }: { user: User | null; onLogout: () => void; children?: ReactNode; tight?: boolean }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-surface/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-line bg-surface">
       <div className={`mx-auto flex h-14 items-center gap-3 px-5 ${tight ? 'max-w-none' : 'max-w-6xl'}`}>
-        {/* Always the landing page. The wordmark is the way back to the marketing
-            site; "Projects" is reachable from the breadcrumb and the user menu,
-            so sending a signed-in user to /projects left them with no route
-            home at all. */}
         <Link to="/" className="shrink-0">
           <Logo />
         </Link>
