@@ -46,6 +46,7 @@ export function publicCatalog() {
     kind: m.kind,
     category: m.category,
     label: m.label,
+    resourceNoun: m.resourceNoun,
     description: m.description,
     scope: m.scope,
     requiredPermissions: m.requiredPermissions,

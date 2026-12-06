@@ -3,7 +3,8 @@ import { defineManifest, slugName } from '../helpers.js';
 export const r2Manifest = defineManifest({
   kind: 'r2',
   category: 'storage',
-  label: 'Cloudflare R2',
+  label: 'R2',
+  resourceNoun: 'bucket',
   description: 'S3-compatible object storage with zero egress fees.',
   requiredPermissions: ['Workers R2 Storage:Edit'],
   docsUrl: 'https://developers.cloudflare.com/r2/',
@@ -105,6 +106,7 @@ export const kvManifest = defineManifest({
   kind: 'kv',
   category: 'storage',
   label: 'Workers KV',
+  resourceNoun: 'namespace',
   description: 'Global, low-latency key-value data store.',
   requiredPermissions: ['Workers KV Storage:Edit'],
   docsUrl: 'https://developers.cloudflare.com/kv/',
@@ -173,7 +175,8 @@ export const kvManifest = defineManifest({
 export const queuesManifest = defineManifest({
   kind: 'queues',
   category: 'storage',
-  label: 'Cloudflare Queues',
+  label: 'Queues',
+  resourceNoun: 'queue',
   description: 'Flexible messaging queue with guaranteed delivery and zero egress fees.',
   requiredPermissions: ['Queues:Edit'],
   docsUrl: 'https://developers.cloudflare.com/queues/',

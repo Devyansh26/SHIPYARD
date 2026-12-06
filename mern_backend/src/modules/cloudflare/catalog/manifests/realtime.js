@@ -3,7 +3,8 @@ import { defineManifest } from '../helpers.js';
 export const turnManifest = defineManifest({
   kind: 'turn',
   category: 'realtime',
-  label: 'Cloudflare Realtime TURN',
+  label: 'Realtime TURN',
+  resourceNoun: 'TURN key',
   description: 'Global WebRTC TURN/STUN server with short-lived ICE credentials.',
   requiredPermissions: ['Calls:Edit'],
   docsUrl: 'https://developers.cloudflare.com/realtime/turn/',
@@ -90,7 +91,8 @@ export const turnManifest = defineManifest({
 export const callsManifest = defineManifest({
   kind: 'calls',
   category: 'realtime',
-  label: 'Cloudflare Realtime SFU (Calls)',
+  label: 'Realtime SFU (Calls)',
+  resourceNoun: 'Calls app',
   description: 'Serverless WebRTC SFU for multi-party audio, video, and data channels.',
   requiredPermissions: ['Calls:Edit'],
   docsUrl: 'https://developers.cloudflare.com/calls/',

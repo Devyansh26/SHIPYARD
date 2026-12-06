@@ -301,6 +301,96 @@ export const SERVICE_PRESETS: Record<ServiceType, ServicePreset[]> = {
       configPatch: { engine: 'postgres', resourceKind: 'resend', resourceLabel: 'Resend', resourceCategory: 'email' },
     },
   ],
+  resource: [
+    {
+      id: 'cf-r2',
+      serviceType: 'resource',
+      label: 'R2',
+      providerLabel: 'Cloudflare',
+      category: 'storage',
+      iconKey: 'cloudflare',
+      defaultName: 'r2',
+      keywords: ['cloudflare', 'r2', 'storage', 's3', 'bucket'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'r2' },
+    },
+    {
+      id: 'cf-d1',
+      serviceType: 'resource',
+      label: 'D1',
+      providerLabel: 'Cloudflare',
+      category: 'database',
+      iconKey: 'cloudflare',
+      defaultName: 'd1',
+      keywords: ['cloudflare', 'd1', 'sqlite', 'database'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'd1' },
+    },
+    {
+      id: 'cf-kv',
+      serviceType: 'resource',
+      label: 'Workers KV',
+      providerLabel: 'Cloudflare',
+      category: 'storage',
+      iconKey: 'cloudflare',
+      defaultName: 'kv',
+      keywords: ['cloudflare', 'kv', 'key-value', 'cache'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'kv' },
+    },
+    {
+      id: 'cf-queues',
+      serviceType: 'resource',
+      label: 'Queues',
+      providerLabel: 'Cloudflare',
+      category: 'storage',
+      iconKey: 'cloudflare',
+      defaultName: 'queue',
+      keywords: ['cloudflare', 'queues', 'queue', 'messaging'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'queues' },
+    },
+    {
+      id: 'cf-turn',
+      serviceType: 'resource',
+      label: 'Realtime TURN',
+      providerLabel: 'Cloudflare',
+      category: 'realtime',
+      iconKey: 'cloudflare',
+      defaultName: 'turn',
+      keywords: ['cloudflare', 'turn', 'stun', 'webrtc', 'calls', 'realtime'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'turn' },
+    },
+    {
+      id: 'cf-tunnel',
+      serviceType: 'resource',
+      label: 'Tunnel',
+      providerLabel: 'Cloudflare',
+      category: 'networking',
+      iconKey: 'cloudflare',
+      defaultName: 'tunnel',
+      keywords: ['cloudflare', 'tunnel', 'cloudflared', 'ingress', 'zero trust'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'tunnel' },
+    },
+    {
+      id: 'cf-turnstile',
+      serviceType: 'resource',
+      label: 'Turnstile',
+      providerLabel: 'Cloudflare',
+      category: 'security',
+      iconKey: 'cloudflare',
+      defaultName: 'turnstile',
+      keywords: ['cloudflare', 'turnstile', 'captcha', 'security'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'turnstile' },
+    },
+    {
+      id: 'cf-workers_ai',
+      serviceType: 'resource',
+      label: 'Workers AI',
+      providerLabel: 'Cloudflare',
+      category: 'ai',
+      iconKey: 'cloudflare',
+      defaultName: 'workers-ai',
+      keywords: ['cloudflare', 'workers ai', 'ai', 'llm', 'inference'],
+      configPatch: { resourceProvider: 'cloudflare', resourceKind: 'workers_ai' },
+    },
+  ],
 }
 
 /** Flat searchable catalog combining all service presets + direct cloud target combos */
@@ -312,6 +402,7 @@ export const SEARCH_CATALOG: SearchCatalogItem[] = [
   ...SERVICE_PRESETS.frontend,
   ...SERVICE_PRESETS.backend,
   ...SERVICE_PRESETS.database,
+  ...SERVICE_PRESETS.resource,
   {
     id: 'render-service',
     serviceType: 'backend',
@@ -401,11 +492,14 @@ export function buildPresetServiceConfig(
   const list = SERVICE_PRESETS[type]
   const catalogMatch = SEARCH_CATALOG.find((p) => p.id === presetId && p.serviceType === type)
   const preset = catalogMatch ?? list.find((p) => p.id === presetId) ?? list[0]
-  const resolvedTarget = type === 'database' ? null : (deployTarget ?? preset?.preferredTarget ?? null)
+  const dynamicResourcePatch = type === 'resource' && !catalogMatch && presetId?.startsWith('cf-')
+    ? { resourceProvider: 'cloudflare', resourceKind: presetId.slice(3) }
+    : null
+  const resolvedTarget = type === 'database' || type === 'resource' ? null : (deployTarget ?? preset?.preferredTarget ?? null)
 
   return {
     canvas: position,
-    ...(preset?.configPatch ?? {}),
+    ...(dynamicResourcePatch ?? preset?.configPatch ?? {}),
     ...(resolvedTarget ? { provider: resolvedTarget, deployTarget: resolvedTarget } : {}),
   }
 }

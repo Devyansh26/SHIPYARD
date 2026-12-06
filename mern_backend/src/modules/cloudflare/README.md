@@ -1,22 +1,30 @@
-# Cloudflare Pages integration
+# Cloudflare — Pages deploys and account resources
 
-Deploys `frontend` services to **the user's own Cloudflare account**.
+Two things live here, and they share one connection:
+
+1. **Pages deploys** — a `frontend` service deploys to **the user's own
+   Cloudflare account** (adapter, build config, status mapping).
+2. **Account resources** — a `resource` node provisions or attaches one
+   Cloudflare service (R2, D1, KV, Queues, …) in that same account (catalog,
+   manifests, resource routes).
+
 Self-contained: every Cloudflare-specific file is in this folder, and the other
 providers are untouched.
 
 ```
 modules/cloudflare/
-  client.js      REST client (api.cloudflare.com/client/v4) + error mapping
-  config.js      service_config.cloudflare — framework presets, build config
-  status.js      Pages stage/status pair -> deployments.status FSM
-  adapter.js     the provider-interface implementation
-  routes.js      /api/v1/connections/cloudflare — the account gate
+  client.js         REST client (api.cloudflare.com/client/v4) + error mapping
+  config.js         service_config.cloudflare — framework presets, build config
+  status.js         Pages stage/status pair -> deployments.status FSM
+  adapter.js        the provider-interface implementation (frontend -> Pages)
+  workersAdapter.js the Workers path for backend services
+  routes.js         /api/v1/connections/cloudflare — the account gate
+  catalog/          one manifest per Cloudflare service (fields, probe, hooks)
+  resources/        /api/v1/cloudflare/* and the project-scoped resource routes
 ```
 
-It is the **only** frontend-side provider besides Vercel and Azure, and the
-only one registered with `supportedServiceTypes: ['frontend']` alone — Pages
-has no long-running process, so a `backend` service pointed at it is rejected
-with `UNSUPPORTED_SERVICE_TYPE_FOR_PROVIDER`.
+It is the **only** provider registered for `frontend` *and* `backend`, and the
+only one that also backs a non-deployable node type (`resource`).
 
 ## Setup
 
@@ -45,6 +53,63 @@ below; this is the one step the API cannot perform.
 
 No new environment variables. The credential is per-user and encrypted in
 `provider_connections`, exactly like the others.
+
+## Resource nodes (`resource` service type)
+
+A `resource` node is not deployable — it holds one Cloudflare resource and hands
+its variables to whatever it is wired to.
+
+**The kind is part of the node.** `service_config.resourceKind` is written at
+creation (`resourceProvider: 'cloudflare'` alongside it) and decides the node's
+name, icon and env outputs. Provisioning writes `cloudflareResource` — including
+`externalId`, `displayName`, `endpoint`, `meta`, an encrypted `secretsRef` and
+`mode: 'provisioned' | 'imported'` — back onto the same service.
+
+The panel is built around that one kind. It reads `GET /api/v1/cloudflare/catalog`
+and renders only the matching manifest: no catalog dropdown (switching kind
+would contradict the node's own label and any link already wired to it), and
+button copy from the manifest's `resourceNoun` ("Create bucket", "Attach
+existing namespace"). A node created before kinds were stored keeps a one-time
+picker so it can be repaired.
+
+### Manifests
+
+`catalog/manifests/*.js` — 18 kinds across storage, database, realtime,
+networking, ai, media, security, compute and `custom_api`. Each manifest
+(`defineManifest` in `catalog/helpers.js`) declares:
+
+| Key | Meaning |
+|---|---|
+| `kind`, `category`, `label` | identity; `category` groups the picker |
+| `resourceNoun` | what one is called ("bucket", "namespace") — drives UI copy |
+| `requiredPermissions` | shown per kind; probes report `missing_permission` from them |
+| `probePath(accountId)` | a lightweight GET; 403 → `missing_permission`, 404 → `ready` |
+| `createFields` / `importFields` | the form the node renders, per mode |
+| `envOutputs` | which variable names get injected when the node is linked |
+| `supportsProvision` / `supportsImport` / `supportsDeprovision` | which actions the UI offers |
+| `list` / `provision` / `importExisting` / `deprovision` / `resolveEnv` | the hooks |
+
+`custom_api` is the escape hatch for any v4 endpoint without a manifest: it
+POSTs to a `{accountId}`-templated path and maps response JSON paths to env
+keys, so no Cloudflare service is unreachable.
+
+### Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/cloudflare/catalog` | credential-free catalog the node UI renders |
+| `GET /api/v1/cloudflare/discover/:kind` | list what already exists in the account |
+| `POST /api/v1/projects/:p/cloudflare/resources/:s/provision` | create + attach |
+| `POST /api/v1/projects/:p/cloudflare/resources/:s/import` | attach an existing one |
+| `DELETE /api/v1/projects/:p/cloudflare/resources/:s/deprovision` | delete it in Cloudflare |
+
+Provisioning and importing both require an active connection with a pinned
+account — `409 CLOUDFLARE_NOT_CONNECTED` / `CLOUDFLARE_ACCOUNT_REQUIRED`. The
+service must be `serviceType: 'resource'`, else `400 NOT_A_RESOURCE_SERVICE`.
+
+**Deleting a canvas node never touches the account.** Only the explicit
+`deprovision` call does, and it answers `{ deprovisioned: false, reason }` for
+kinds that cannot be deleted remotely rather than pretending to.
 
 ## The one-time GitHub step
 

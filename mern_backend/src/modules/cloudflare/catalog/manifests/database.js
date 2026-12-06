@@ -3,7 +3,8 @@ import { defineManifest, slugName } from '../helpers.js';
 export const d1Manifest = defineManifest({
   kind: 'd1',
   category: 'database',
-  label: 'Cloudflare D1',
+  label: 'D1',
+  resourceNoun: 'database',
   description: 'Serverless SQLite database at the edge.',
   requiredPermissions: ['D1:Edit'],
   docsUrl: 'https://developers.cloudflare.com/d1/',
@@ -83,7 +84,8 @@ export const d1Manifest = defineManifest({
 export const vectorizeManifest = defineManifest({
   kind: 'vectorize',
   category: 'database',
-  label: 'Cloudflare Vectorize',
+  label: 'Vectorize',
+  resourceNoun: 'index',
   description: 'Globally distributed vector database for AI & RAG workloads.',
   requiredPermissions: ['Vectorize:Edit'],
   docsUrl: 'https://developers.cloudflare.com/vectorize/',
@@ -155,7 +157,8 @@ export const vectorizeManifest = defineManifest({
 export const hyperdriveManifest = defineManifest({
   kind: 'hyperdrive',
   category: 'database',
-  label: 'Cloudflare Hyperdrive',
+  label: 'Hyperdrive',
+  resourceNoun: 'config',
   description: 'Global connection pooling and query caching for PostgreSQL/MySQL.',
   requiredPermissions: ['Hyperdrive:Edit'],
   docsUrl: 'https://developers.cloudflare.com/hyperdrive/',

@@ -14,6 +14,8 @@ export type CloudflareCatalogItem = {
   kind: string
   category: string
   label: string
+  /** What one of these is called in Cloudflare's own words: bucket, namespace, queue… */
+  resourceNoun: string
   description: string
   scope: 'account' | 'zone'
   requiredPermissions: string[]

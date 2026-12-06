@@ -9,7 +9,8 @@ import { defineManifest, pickPath } from '../helpers.js';
 export const customApiManifest = defineManifest({
   kind: 'custom_api',
   category: 'custom',
-  label: 'Custom Cloudflare API Resource',
+  label: 'Custom API',
+  resourceNoun: 'API call',
   description: 'Provision or bind any Cloudflare v4 API endpoint (for any service not listed above).',
   requiredPermissions: [],
   docsUrl: 'https://developers.cloudflare.com/api/',

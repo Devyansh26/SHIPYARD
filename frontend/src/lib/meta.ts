@@ -28,7 +28,7 @@ export const TYPE_META: Record<ServiceType, { label: string; hint: string; deplo
     deployable: false,
   },
   resource: {
-    label: 'Cloudflare Resource',
+    label: 'Cloudflare',
     hint: 'R2, D1, KV, TURN, Tunnels, AI, Turnstile, or any Cloudflare API service',
     deployable: false,
   },

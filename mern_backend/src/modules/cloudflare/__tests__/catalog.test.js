@@ -22,6 +22,18 @@ describe('Cloudflare Unified Catalog', () => {
     assert.equal(publicCatalog().length, kinds.length);
   });
 
+  it('gives every service a noun the node UI can label its buttons with', () => {
+    // The resource panel builds its copy from the catalog ("Create bucket",
+    // "Attach existing namespace"). A manifest without a noun would silently
+    // fall back to the generic "resource", which is the behaviour this
+    // replaces — so it is asserted rather than left to the fallback.
+    for (const item of publicCatalog()) {
+      assert.equal(typeof item.resourceNoun, 'string', `${item.kind} has no resourceNoun`);
+      assert.ok(item.resourceNoun.length > 1, `${item.kind} has an empty resourceNoun`);
+      assert.notEqual(item.resourceNoun, 'resource', `${item.kind} falls back to the generic noun`);
+    }
+  });
+
   it('provisions R2 and resolves multi-var env outputs', async () => {
     const r2 = getManifest('r2');
     const mockClient = {

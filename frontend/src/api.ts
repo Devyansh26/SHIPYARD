@@ -3,27 +3,7 @@ import { CREDENTIALS, backendUrl } from './lib/backend';
 // `credentials: 'include'` is what sends the session cookie cross-origin. It
 // was already here for the same-origin case; it is load-bearing once the API
 // lives on another host.
-const opts: RequestInit = { credentials: CREDENTIALS   // --- cloudflare catalog & resources ---------------------------------------
-  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
-  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
-  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
-  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  importCloudflareResource: (
-    pid: string,
-    sid: string,
-    data: { kind: string; externalId: string; config?: Record<string, unknown> },
-  ) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  deprovisionCloudflareResource: (pid: string, sid: string) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
-};
+const opts: RequestInit = { credentials: CREDENTIALS };
 
 async function req(path: string, init?: RequestInit) {
   // Every call routes through `backendUrl()`: relative in dev so Vite's proxy
@@ -38,48 +18,8 @@ async function req(path: string, init?: RequestInit) {
   });
   const text = await res.text();
   let body = null;
-  try { body = text ? JSON.parse(text) : null; } catch { body = { _raw: text   // --- cloudflare catalog & resources ---------------------------------------
-  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
-  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
-  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
-  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  importCloudflareResource: (
-    pid: string,
-    sid: string,
-    data: { kind: string; externalId: string; config?: Record<string, unknown> },
-  ) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  deprovisionCloudflareResource: (pid: string, sid: string) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
-}; }
-  if (!res.ok) throw { status: res.status, body   // --- cloudflare catalog & resources ---------------------------------------
-  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
-  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
-  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
-  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  importCloudflareResource: (
-    pid: string,
-    sid: string,
-    data: { kind: string; externalId: string; config?: Record<string, unknown> },
-  ) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  deprovisionCloudflareResource: (pid: string, sid: string) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
-};
+  try { body = text ? JSON.parse(text) : null; } catch { body = { _raw: text }; }
+  if (!res.ok) throw { status: res.status, body };
   return body;
 }
 
@@ -295,24 +235,4 @@ export const OAUTH = {
   githubSwitch: backendUrl('/api/v1/auth/github?switch=1'),
   vercel: backendUrl('/api/v1/connections/vercel/authorize'),
   azure: backendUrl('/api/v1/connections/azure/authorize'),
-  // --- cloudflare catalog & resources ---------------------------------------
-  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
-  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
-  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
-  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  importCloudflareResource: (
-    pid: string,
-    sid: string,
-    data: { kind: string; externalId: string; config?: Record<string, unknown> },
-  ) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  deprovisionCloudflareResource: (pid: string, sid: string) =>
-    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
 };

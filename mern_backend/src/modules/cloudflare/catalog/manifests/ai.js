@@ -4,6 +4,7 @@ export const workersAiManifest = defineManifest({
   kind: 'workers_ai',
   category: 'ai',
   label: 'Workers AI',
+  resourceNoun: 'model binding',
   description: 'Serverless GPU inference for LLMs, embeddings, and image models at the edge.',
   requiredPermissions: ['Workers AI:Edit'],
   docsUrl: 'https://developers.cloudflare.com/workers-ai/',
@@ -57,7 +58,8 @@ export const workersAiManifest = defineManifest({
 export const aiGatewayManifest = defineManifest({
   kind: 'ai_gateway',
   category: 'ai',
-  label: 'Cloudflare AI Gateway',
+  label: 'AI Gateway',
+  resourceNoun: 'gateway',
   description: 'Unified proxy with caching, rate limiting, and analytics for AI providers.',
   requiredPermissions: ['AI Gateway:Edit'],
   docsUrl: 'https://developers.cloudflare.com/ai-gateway/',
