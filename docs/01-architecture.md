@@ -1,5 +1,15 @@
 # ShipYard — System Architecture
 
+> [!WARNING]
+> **Design target, not current code.** This document was written before the
+> shipped implementation and still describes MongoDB/Mongoose and TypeScript.
+> Its reasoning survives — the service boundaries, the deployment state machine
+> and the internal contracts are the ones the code implements — but the storage
+> and language are not what runs. For current behaviour read the
+> [README](../README.md), [API.md](../API.md) and
+> [02-database-schema.md](02-database-schema.md). Where this file and the code
+> disagree, the code is right.
+
 > This document is the authoritative reference for how ShipYard's four services interact. Read this before any per-service LLD.
 
 ---
