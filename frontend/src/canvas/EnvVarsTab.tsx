@@ -321,7 +321,7 @@ export default function EnvVarsTab({
             type="checkbox"
             checked={draft.sensitive}
             onChange={(e) => setDraft({ ...draft, sensitive: e.target.checked })}
-            className="mt-0.5 accent-[var(--color-ink)]"
+            className="mt-0.5 accent-[var(--color-accent)]"
           />
           <span>
             Secret — hide the value in this list and store it on Vercel as encrypted.

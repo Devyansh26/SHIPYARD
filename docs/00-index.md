@@ -1,6 +1,16 @@
 # ShipYard — Low-Level Design Documentation
 
-> **Platform Summary:** ShipYard is a self-hosted developer deployment platform in the spirit of Railway and Render. Developers connect their GitHub repositories, configure services, and trigger deployments — ShipYard handles the full lifecycle: build, containerisation, routing, secret injection, and live log streaming. The platform is built for a homelab-first model but is architected to support pluggable cloud providers (Vercel, Neon, Atlas) via a unified provider-adapter pattern.
+> **Platform Summary:** ShipYard is a self-hosted developer deployment platform in the spirit of Railway and Render. Developers connect their GitHub repositories, lay their services out on an infinite canvas, and trigger deployments into **cloud and database accounts they already own** — ShipYard handles orchestration: build hand-off, containerisation on their own host, routing, secret injection, and log streaming. Cloud providers (Vercel, Cloudflare, Azure, Render, Railway, a self-hosted Docker host) plug in through one provider-adapter registry.
+
+> [!WARNING]
+> **These docs describe the target design; the code is the source of truth.**
+> What actually runs today: PostgreSQL with hand-written SQL (not MongoDB /
+> Mongoose), plain ESM JavaScript in the Control API (not TypeScript), React 19
+> with Tailwind v4, and the Control API on **:3001** with CDS on **:8002**.
+> [`API.md`](../API.md) documents the endpoints that exist, and each module's own
+> README covers its internals — for Cloudflare (Pages deploys **and** the R2/D1/KV
+> resource catalog) that is
+> [`mern_backend/src/modules/cloudflare/README.md`](../mern_backend/src/modules/cloudflare/README.md).
 
 ---
 
@@ -8,11 +18,12 @@
 
 | Layer | Technology | Notes |
 |---|---|---|
-| **Frontend** | React 18, Vite, TypeScript | SPA, communicates with Control API only |
-| **Control API** | Node.js, Express, TypeScript, MongoDB (Mongoose) | Primary backend; auth, project/service CRUD, deployment orchestration |
-| **Container Management Service** | FastAPI, Python | Wraps Docker SDK; build, run, stop, inspect containers |
-| **Container Deployer Service** | FastAPI, Python, Redis (worker) | BullMQ-compatible Redis consumer; pulls jobs, drives the deployment state machine |
-| **Database** | MongoDB | Primary data store for all Control API entities |
+| **Frontend** | React 19, Vite, TypeScript, Tailwind v4, `@xyflow/react` | SPA + canvas; talks only to the Control API |
+| **Control API** | Node.js ESM (plain JS), Express, PostgreSQL (`pg`) | Auth, project/service CRUD, env vars, links, `src/integrations/` provider layer, `src/modules/cloudflare/` resource catalog · **:3001** |
+| **Container Management Service** | FastAPI, Python | Wraps Docker SDK; build, run, stop, inspect containers · **:8000** |
+| **Container Deployer Service** | FastAPI, Python, Redis worker | Redis consumer; pulls jobs, drives the deployment state machine · **:8002** |
+| **MCP Server** | Node.js ESM, `@modelcontextprotocol/sdk` | Unified agent interface over every provider · `stdio` |
+| **Database** | PostgreSQL | Primary store; `schema.sql` holds the DDL |
 | **Queue / Cache** | Redis | Job queue (deployments), live log pub/sub channel |
 | **Reverse Proxy** | Nginx | TLS termination, routes public traffic to Frontend + Control API only |
 
@@ -53,10 +64,11 @@
 
 | # | Service | Short Name | Port | Network |
 |---|---|---|---|---|
-| 1 | Control API | `control-api` | 3000 | Public (via Nginx) |
+| 1 | Control API | `control-api` | 3001 | Public (via Nginx) |
 | 2 | Container Management Service | `cms` | 8000 | Private |
-| 3 | Container Deployer Service | `cds` | 8001 | Private |
+| 3 | Container Deployer Service | `cds` | 8002 | Private |
 | 4 | Frontend | `frontend` | 5173 (dev) / 80 (prod) | Public (via Nginx) |
+| 5 | MCP Server | `mcp_server` | `stdio` | Local process, Bearer token |
 
 ---
 

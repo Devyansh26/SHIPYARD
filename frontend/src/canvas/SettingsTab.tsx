@@ -3,12 +3,13 @@ import { api } from '../api'
 import {
   errCode, errMessage,
   providerOf,
-  type AzureMeta, type CloudflareOptions, type CloudflarePagesMeta, type ContainerMeta,
+  type AzureMeta, type CloudflareCatalogItem, type CloudflareOptions, type CloudflarePagesMeta,
+  type ContainerMeta,
   type DeployTarget, type DeployTargetOption, type PortMapping, type RailwayMeta,
   type RailwayOptions, type RenderMeta, type RenderOptions, type Service, type VercelMeta,
 } from '../lib/types'
 import { Button, Field, Spinner } from '../components/ui'
-import { CloudflareMark, PlusIcon, RailwayMark, RenderMark, TrashIcon } from '../components/icons'
+import { CloudflareMark, ExternalIcon, PlusIcon, RailwayMark, RenderMark, TrashIcon } from '../components/icons'
 import { TYPE_META, inputCls } from '../lib/meta'
 import AzureServiceSettings from '../integrations/AzureServiceSettings'
 
@@ -24,6 +25,10 @@ import AzureServiceSettings from '../integrations/AzureServiceSettings'
  *                limits. A framework preset or output directory is meaningless
  *                for either.
  * - `database` → engine only; nothing provisions it yet.
+ * - `resource` → a single Cloudflare service (R2, D1, KV, …). No provider and
+ *                no repository: the kind is fixed at creation, so this tab only
+ *                shows what the node is and what is attached to it. The
+ *                create/attach form lives on the Connection tab.
  *
  * Provider-specific values live under their own `service_config` key
  * (`vercel` / `container` / `render`), and `save()` only ever writes the key
@@ -279,6 +284,21 @@ export function buildServiceConfig(
     return config
   }
 
+  // A Cloudflare resource node does not deploy anywhere. Writing `provider`
+  // here made the server reject the save outright: a `resource` service has no
+  // allowed deploy target, so `assertDeployTarget` answered 400
+  // INVALID_DEPLOY_TARGET for the `container` default this function would
+  // otherwise have picked. Its kind and attachment are written by the
+  // Cloudflare resource routes, not by this form.
+  if (service.serviceType === 'resource') {
+    // Also drops a `provider` an earlier build of this form wrote before the
+    // branch existed — that stale key is what made the control plane reject
+    // every subsequent save with INVALID_DEPLOY_TARGET.
+    delete config.provider
+    delete config.deployTarget
+    return config
+  }
+
   const resolvedProvider = provider ?? (service.serviceType === 'frontend' ? 'vercel' : 'container')
   config.provider = resolvedProvider
 
@@ -523,13 +543,13 @@ export default function SettingsTab({
   }, [kind])
 
   useEffect(() => {
-    if (!repo) { setBranches([]); return }
+    if (!repo || kind === 'database' || kind === 'resource') { setBranches([]); return }
     let alive = true
     api.branches(repo.owner, repo.repo)
       .then((r) => { if (alive) setBranches((r.data ?? []).map((b: { name: string }) => b.name)) })
       .catch(() => { if (alive) setBranches([]) })
     return () => { alive = false }
-  }, [repo])
+  }, [repo, kind])
 
   const set: SetField = (k) => (v) => {
     setForm((f) => ({ ...f, [k]: v }))
@@ -575,16 +595,24 @@ export default function SettingsTab({
     try {
       const serviceConfig = buildServiceConfig(service, form, ports, provider, azure)
 
-      const r = await api.updateService(projectId, service.id, {
-        name: form.name.trim(),
-        repository: form.repository.trim(),
-        branch: form.branch.trim() || 'main',
-        rootDirectory: form.rootDirectory.trim() || '.',
-        buildCommand: form.buildCommand.trim() || null,
-        preDeployCommand: form.preDeployCommand.trim() || null,
-        startCommand: form.startCommand.trim() || null,
-        serviceConfig,
-      })
+      // A resource node has no repository, branch or build — sending the empty
+      // strings would write `branch: 'main'` onto an R2 bucket. Name only.
+      const r = await api.updateService(
+        projectId,
+        service.id,
+        service.serviceType === 'resource'
+          ? { name: form.name.trim(), serviceConfig }
+          : {
+            name: form.name.trim(),
+            repository: form.repository.trim(),
+            branch: form.branch.trim() || 'main',
+            rootDirectory: form.rootDirectory.trim() || '.',
+            buildCommand: form.buildCommand.trim() || null,
+            preDeployCommand: form.preDeployCommand.trim() || null,
+            startCommand: form.startCommand.trim() || null,
+            serviceConfig,
+          },
+      )
       onSaved(r.service as Service)
       setSaved(true)
     } catch (e) {
@@ -650,7 +678,9 @@ export default function SettingsTab({
         </p>
       </Section>
 
-      {kind === 'database' ? (
+      {kind === 'resource' ? (
+        <CloudflareResourceSettings service={service} />
+      ) : kind === 'database' ? (
         <Section title="Engine">
           <Field
             label="Database engine"
@@ -834,6 +864,117 @@ export default function SettingsTab({
         </button>
       </div>
     </div>
+  )
+}
+
+/* ------------------------------------------------------ cloudflare resource */
+
+/**
+ * Read-only summary for a `resource` node's Settings tab.
+ *
+ * The provider picker, repository/branch and build fields used to render here
+ * too, because this tab only special-cased `database`. All of it was
+ * meaningless for an R2 bucket — and saving it failed, since writing a
+ * `provider` onto a service type with no deploy target is rejected by the
+ * control plane. What actually configures a resource (its create/attach form)
+ * lives on the Connection tab, so this tab states the kind and the attachment
+ * and stops there.
+ */
+function CloudflareResourceSettings({ service }: { service: Service }) {
+  const config = (service.serviceConfig ?? {}) as Record<string, unknown>
+  const kind = typeof config.resourceKind === 'string' ? config.resourceKind : ''
+  const attached = config.cloudflareResource as
+    | { displayName?: string; externalId?: string; endpoint?: string | null; mode?: string }
+    | undefined
+  const [item, setItem] = useState<CloudflareCatalogItem | null>(null)
+
+  useEffect(() => {
+    if (!kind) return
+    let alive = true
+    api.cloudflareCatalog()
+      .then((r) => {
+        const list = (r.catalog ?? []) as CloudflareCatalogItem[]
+        if (alive) setItem(list.find((c) => c.kind === kind) ?? null)
+      })
+      .catch(() => { /* the summary below still shows the raw kind */ })
+    return () => { alive = false }
+  }, [kind])
+
+  return (
+    <>
+      <Section title="Cloudflare service">
+        <div className="flex items-start gap-2.5">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-line bg-sunken text-ink">
+            <CloudflareMark size={13} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-semibold text-ink">
+              {item?.label ?? (kind || 'Not set')}
+            </p>
+            {item && (
+              <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{item.description}</p>
+            )}
+            {kind && (
+              <p className="mt-1 font-mono text-[10.5px] uppercase text-faint">{kind}</p>
+            )}
+          </div>
+        </div>
+
+        {item && item.requiredPermissions.length > 0 && (
+          <p className="text-[11px] leading-relaxed text-faint">
+            Your Cloudflare token needs{' '}
+            <span className="font-mono text-muted">{item.requiredPermissions.join(', ')}</span>.
+          </p>
+        )}
+
+        {item?.docsUrl && (
+          <a
+            href={item.docsUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] text-muted underline underline-offset-2 hover:text-ink"
+          >
+            Cloudflare docs <ExternalIcon size={9} />
+          </a>
+        )}
+
+        <p className="rounded-lg border border-line bg-sunken px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+          The kind is fixed when the node is created — it decides this node's name, icon and the
+          variables it hands to whatever you wire it to. To create or attach the real{' '}
+          {item?.resourceNoun ?? 'resource'}, use the <strong className="font-medium text-ink">Connection</strong> tab.
+        </p>
+      </Section>
+
+      <Section title="Attachment">
+        {attached ? (
+          <div className="space-y-1.5 rounded-xl border border-line bg-sunken p-3">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-muted">Resource</span>
+              <span className="truncate font-medium text-ink">{attached.displayName ?? '—'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-muted">ID</span>
+              <span className="truncate font-mono text-[11px] text-ink">{attached.externalId ?? '—'}</span>
+            </div>
+            {attached.endpoint && (
+              <div className="flex items-center justify-between gap-2 text-[12px]">
+                <span className="text-muted">Endpoint</span>
+                <span className="truncate font-mono text-[11px] text-ink">{attached.endpoint}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-muted">Mode</span>
+              <span className="font-mono text-[11px] uppercase text-muted">{attached.mode ?? 'active'}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-line bg-sunken px-3 py-4 text-[11.5px] leading-relaxed text-muted">
+            Nothing attached yet. Provision a new {item?.resourceNoun ?? 'resource'} or attach an
+            existing one on the Connection tab.
+          </p>
+        )}
+      </Section>
+    </>
   )
 }
 
@@ -1132,7 +1273,7 @@ function CloudflareFields({
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-sunken p-3">
           <input
             type="checkbox"
-            className="mt-0.5 size-3.5 shrink-0 accent-current"
+            className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
             checked={form.cfBuildCaching}
             onChange={(e) => setBool('cfBuildCaching')(e.target.checked)}
           />
@@ -1252,7 +1393,7 @@ function RailwayFields({
         <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-sunken p-3">
           <input
             type="checkbox"
-            className="mt-0.5 size-3.5 shrink-0 accent-current"
+            className="mt-0.5 size-3.5 shrink-0 accent-[var(--color-accent)]"
             checked={form.railwaySleepApplication}
             onChange={(e) => setBool('railwaySleepApplication')(e.target.checked)}
           />

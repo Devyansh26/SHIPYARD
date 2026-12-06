@@ -26,6 +26,9 @@ import {
   findConnection, upsertConnection, revokeConnection, serializeConnection,
 } from '../connections/repository.js';
 import { publicCloudflareOptions } from './config.js';
+import { checkCapabilities } from './catalog/index.js';
+import { cloudflareClient } from './client.js';
+import { decryptSecret } from '../../utils/crypto.js';
 
 const PROVIDER = 'cloudflare';
 
@@ -180,6 +183,21 @@ router.patch('/account', validate(accountSchema), asyncHandler(async (req, res) 
     credentialsRef: row.credentials_ref,
   });
   res.json({ connection: { ...connection, accounts } });
+}));
+
+router.get('/capabilities', asyncHandler(async (req, res) => {
+  const row = await findConnection(req.userId, PROVIDER);
+  if (!row || row.connection_status !== 'active') return notConnected(res);
+
+  const client = cloudflareClient({
+    token: decryptSecret(row.credentials_ref),
+    accountId: row.external_account_id ?? null,
+  });
+  const capabilities = await checkCapabilities(client, row.external_account_id ?? null);
+  res.json({
+    cloudflareAccountId: row.external_account_id ?? null,
+    capabilities,
+  });
 }));
 
 router.delete('/', asyncHandler(async (req, res) => {

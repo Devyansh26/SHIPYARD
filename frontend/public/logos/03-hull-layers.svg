@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none">
+  <style>
+    .ink { fill: #1C1917; }
+    .amber { fill: #C2590A; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #F7F3EC; }
+      .amber { fill: #F59E0B; }
+    }
+  </style>
+  <path class="amber" d="M9.8 4.8h10l-2.2 3.6h-10l2.2-3.6Z" />
+  <path class="ink" d="M6.8 10.2h12l-2.2 3.6h-12l2.2-3.6Z" />
+  <path class="ink" d="M4.8 15.6h11l-2.2 3.6h-11l2.2-3.6Z" />
+</svg>

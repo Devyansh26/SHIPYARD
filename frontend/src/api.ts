@@ -8,7 +8,14 @@ const opts: RequestInit = { credentials: CREDENTIALS };
 async function req(path: string, init?: RequestInit) {
   // Every call routes through `backendUrl()`: relative in dev so Vite's proxy
   // handles it, absolute once VITE_BACKEND_URL is set for a deployed build.
-  const res = await fetch(backendUrl(path), { ...opts, ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
+  const res = await fetch(backendUrl(path), {
+    ...opts,
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = { _raw: text }; }
@@ -19,6 +26,7 @@ async function req(path: string, init?: RequestInit) {
 export const api = {
   me: () => req('/api/v1/auth/me'),
   logout: () => req('/api/v1/auth/logout', { method: 'POST' }),
+  mcpToken: () => req('/api/v1/auth/mcp-token', { method: 'POST' }) as Promise<{ token: string; expiresIn: string }>,
   repos: () => req('/api/v1/auth/github/repos?per_page=30'),
   branches: (o: string, r: string) => req(`/api/v1/auth/github/repos/${o}/${r}/branches`),
   projects: () => req('/api/v1/projects'),
@@ -183,7 +191,7 @@ export const api = {
   // service: a database's connection string, or another service's live URL.
   // `sid` is always the CONSUMER (the backend/frontend that reads it).
   links: (pid: string, sid: string) => req(`/api/v1/projects/${pid}/services/${sid}/links`),
-  createLink: (pid: string, sid: string, data: { providerServiceId: string; varName?: string }) =>
+  createLink: (pid: string, sid: string, data: { providerServiceId: string; varName?: string; envPrefix?: string }) =>
     req(`/api/v1/projects/${pid}/services/${sid}/links`, { method: 'POST', body: JSON.stringify(data) }),
   deleteLink: (pid: string, sid: string, providerServiceId: string, keepVar = false) =>
     req(
@@ -193,6 +201,26 @@ export const api = {
   // Here `sid` is the PROVIDER: push its current value to everyone linked to it.
   resyncLinks: (pid: string, sid: string) =>
     req(`/api/v1/projects/${pid}/services/${sid}/links/resync`, { method: 'POST' }),
+  // --- cloudflare catalog & resources ---------------------------------------
+  cloudflareCapabilities: () => req('/api/v1/connections/cloudflare/capabilities'),
+  cloudflareCatalog: () => req('/api/v1/cloudflare/catalog'),
+  discoverCloudflareResources: (kind: string) => req(`/api/v1/cloudflare/discover/${encodeURIComponent(kind)}`),
+  provisionCloudflareResource: (pid: string, sid: string, data: { kind: string; config?: Record<string, unknown> }) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/provision`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  importCloudflareResource: (
+    pid: string,
+    sid: string,
+    data: { kind: string; externalId: string; config?: Record<string, unknown> },
+  ) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/import`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  deprovisionCloudflareResource: (pid: string, sid: string) =>
+    req(`/api/v1/projects/${pid}/cloudflare/resources/${sid}/deprovision`, { method: 'DELETE' }),
 };
 
 // OAuth endpoints are browser redirects, not fetches — but they still have to

@@ -105,13 +105,14 @@ export default function AzureConnect({ onChange, compact = false }: Props) {
     <div className={compact ? 'space-y-3' : 'rounded-xl border border-line bg-sunken p-4 space-y-3'}>
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="text-[13px] font-semibold text-ink">Microsoft Azure</h3>
+          <h3 className="text-[13.5px] font-semibold text-ink">Microsoft Azure</h3>
           <p className="text-[11.5px] text-faint">
             App Service, Container Apps &amp; Static Web Apps via Microsoft OAuth 2.0
           </p>
         </div>
         {connection && (
-          <span className="rounded border border-line bg-surface px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-nominal">
+            <span className="size-1.5 rounded-[2px] bg-nominal" />
             Connected
           </span>
         )}

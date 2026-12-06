@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS services (
     project_id VARCHAR(64) NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
     provider_connection_id VARCHAR(64) REFERENCES provider_connections(connection_id) ON DELETE SET NULL,
     service_name VARCHAR(255) NOT NULL,
-    service_type VARCHAR(50) NOT NULL CHECK (service_type IN ('backend', 'frontend', 'database')),
+    service_type VARCHAR(50) NOT NULL CHECK (service_type IN ('backend', 'frontend', 'database', 'resource')),
     repository TEXT NOT NULL,
     branch VARCHAR(255) NOT NULL DEFAULT 'main',
     root_directory TEXT NOT NULL DEFAULT '.',

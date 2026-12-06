@@ -90,7 +90,10 @@ const createSchema = withAliases(createShape)
     message: `Required — one of ${SERVICE_TYPES.join(', ')}`,
     path: ['serviceType'],
   })
-  .refine((v) => !!v.repository, { message: 'Required (repository is NOT NULL)', path: ['repository'] });
+  .refine((v) => v.serviceType === 'resource' || !!v.repository, {
+    message: 'Required (repository is NOT NULL)',
+    path: ['repository'],
+  });
 
 const patchSchema = withAliases({
   name: z.string().min(2).max(64).optional(),
@@ -114,7 +117,10 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.post('/', validate(createSchema), asyncHandler(async (req, res) => {
   assertDeployTarget(req.body.serviceType, req.body.serviceConfig);
-  const service = await createService(req.userId, req.params.projectId, req.body);
+  const payload = req.body.serviceType === 'resource' && !req.body.repository
+    ? { ...req.body, repository: 'cloudflare://resource' }
+    : req.body;
+  const service = await createService(req.userId, req.params.projectId, payload);
   res.status(201).json({ service });
 }));
 

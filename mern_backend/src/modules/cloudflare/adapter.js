@@ -24,6 +24,7 @@ import {
 import {
   mapDeployStatus, isCloudflareTerminal, failureMessage, publicUrl, logLevel,
 } from './status.js';
+import { createWorkersOperations } from './workersAdapter.js';
 
 function fail(status, code, message) {
   const e = new Error(message);
@@ -40,6 +41,15 @@ function sameSetting(a, b) {
 
 export function createCloudflareAdapter({ token, accountId = null }) {
   const cf = cloudflareClient({ token, accountId });
+  const workers = createWorkersOperations({ cf, requireAccount });
+
+  function isWorkersTarget(arg) {
+    return arg?.serviceType === 'backend'
+      || arg?.service?.serviceType === 'backend'
+      || arg?.serviceConfig?.cloudflare?.mode === 'workers'
+      || arg?.cloudflare?.mode === 'workers'
+      || arg?.ctx?.cloudflare?.mode === 'workers';
+  }
 
   function requireAccount() {
     if (!accountId) {
@@ -103,6 +113,12 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * there is no rename-induced duplicate to guard against.
      */
     async ensureProject(spec) {
+      if (isWorkersTarget(spec)) {
+        return workers.ensureWorker({
+          service: spec.service ?? spec,
+          project: spec.project ?? null,
+        });
+      }
       const cfg = cloudflareConfig(spec.serviceConfig);
       const account = requireAccount();
       const name = cfg.projectName || spec.name || slugifyProjectName(spec.name);
@@ -231,7 +247,10 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * either semantic, so a variable the user set in Cloudflare's dashboard
      * cannot be wiped by a ShipYard deploy.
      */
-    async syncEnv({ projectId: name, vars }) {
+    async syncEnv({ projectId: name, vars, ctx }) {
+      if (isWorkersTarget({ ctx })) {
+        return workers.syncWorkerEnv({ projectId: name, vars, ctx });
+      }
       const account = requireAccount();
       if (vars.length === 0) return { created: 0, updated: 0, removed: 0 };
 
@@ -266,7 +285,10 @@ export function createCloudflareAdapter({ token, accountId = null }) {
       return { created, updated, removed: 0 };
     },
 
-    async removeEnv({ projectId: name, key }) {
+    async removeEnv({ projectId: name, key, ctx }) {
+      if (isWorkersTarget({ ctx })) {
+        return workers.removeWorkerEnv({ projectId: name, key, ctx });
+      }
       const account = requireAccount();
       try {
         // Cloudflare deletes a variable when its key is sent as null.
@@ -287,7 +309,16 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * GitHub, rather than whatever the branch tip is by the time Cloudflare
      * gets around to cloning.
      */
-    async deploy({ projectId: name, ref, commitSha, cloudflare = null }) {
+    async deploy(spec) {
+      if (isWorkersTarget(spec)) {
+        return workers.deployWorker({
+          service: spec.service ?? spec,
+          project: spec.project ?? null,
+          commitSha: spec.commitSha,
+          branch: spec.ref,
+        });
+      }
+      const { projectId: name, ref, commitSha, cloudflare = null } = spec;
       const account = cloudflare?.accountId ?? requireAccount();
       const created = await cf.createDeployment({
         name,
@@ -332,6 +363,9 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * are nested under a project — which is why the context argument exists.
      */
     async status(deploymentId, context = {}) {
+      if (isWorkersTarget(context)) {
+        return workers.workerStatus(deploymentId, context);
+      }
       const name = context?.cloudflare?.projectName ?? context?.projectId ?? null;
       const account = context?.cloudflare?.accountId ?? requireAccount();
       if (!name) {
@@ -369,6 +403,9 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * deployments and a silently empty pane is indistinguishable from a bug.
      */
     async logs(deploymentId, context = {}) {
+      if (isWorkersTarget(context)) {
+        return workers.workerLogs(deploymentId, context);
+      }
       const name = context?.cloudflare?.projectName ?? context?.projectId ?? null;
       const account = context?.cloudflare?.accountId ?? accountId;
       if (!name || !account) {
@@ -404,6 +441,9 @@ export function createCloudflareAdapter({ token, accountId = null }) {
      * removes the deployment, which is the closest available action.
      */
     async destroy(deploymentId, context = {}) {
+      if (isWorkersTarget(context)) {
+        return workers.destroyWorker(deploymentId, context);
+      }
       const name = context?.cloudflare?.projectName ?? context?.projectId ?? null;
       const account = context?.cloudflare?.accountId ?? accountId;
       if (!name || !account || !deploymentId) {
