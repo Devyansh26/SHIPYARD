@@ -82,6 +82,7 @@ docs/
 ├── 03-control-api.md                    ← Node/Express backend: auth, projects, services, deployments, providers, TDD.
 ├── 04-container-management-service.md   ← Internal FastAPI service (8001): Docker SDK engine, container sandbox, stats.
 ├── 05-container-deployer-service.md     ← Internal FastAPI worker (8002): Redis consumer, git build, deployment pipeline.
+├── 06-command-detection.md              ← SHIPPED CODE, not design: reading a repo's root directory to fill in the install/build/start commands.
 └── api-docs/                            ← Comprehensive REST API documentation by area
     ├── A-auth.md                        ← Auth & GitHub Integration (OAuth, session, tokens, repos, branches)
     ├── B-projects-and-services.md       ← Projects & Service Nodes CRUD and configuration
@@ -101,6 +102,7 @@ docs/
 | [`03-control-api.md`](file:///Users/divy13ansh/Projects/SHIPYARD/docs/03-control-api.md) | All Express modules, routes, controllers, services, BullMQ outbox, provider adapters, TDD |
 | [`04-container-management-service.md`](file:///Users/divy13ansh/Projects/SHIPYARD/docs/04-container-management-service.md) | FastAPI routes, DockerClient wrapper, resource sandboxing, secret redaction, stats, TDD |
 | [`05-container-deployer-service.md`](file:///Users/divy13ansh/Projects/SHIPYARD/docs/05-container-deployer-service.md) | Redis worker consumer, deployment state machine, image builder, health convergence, TDD |
+| [`06-command-detection.md`](06-command-detection.md) | **Describes code that actually ships**, unlike `01`–`05`: the *Confirm & detect commands* button, `GET …/detect`, the rule tables in `modules/detect/rules.js`, and how a detection maps onto each provider's form fields |
 | [`api-docs/`](file:///Users/divy13ansh/Projects/SHIPYARD/docs/api-docs) | Complete endpoint specifications with schemas, examples, error codes, and side effects |
 
 ---

@@ -22,6 +22,7 @@ import deployTargetRoutes from './modules/targets/routes.js';
 import { serviceDeploymentRoutes, deploymentRoutes } from './modules/deployments/routes.js';
 import envVarRoutes from './modules/envvars/routes.js';
 import databaseRoutes from './modules/database/routes.js';
+import detectRoutes from './modules/detect/routes.js';
 import linkRoutes from './modules/links/routes.js';
 import internalRoutes from './modules/internal/routes.js';
 
@@ -90,6 +91,8 @@ export function createApp() {
   app.use('/api/v1/projects/:projectId/services/:serviceId/env', envVarRoutes);
   // The connection string behind a `database` node (Neon / MongoDB Atlas).
   app.use('/api/v1/projects/:projectId/services/:serviceId/database', databaseRoutes);
+  // Read-only: what install/build/start commands the repo's root directory implies.
+  app.use('/api/v1/projects/:projectId/services/:serviceId/detect', detectRoutes);
   // Cloudflare resource nodes (R2, D1, KV, TURN, Tunnels, etc.).
   app.use('/api/v1/projects/:projectId/cloudflare/resources', cloudflareProjectResourceRouter);
   // Database bindings: wiring a backend to a database node injects its
