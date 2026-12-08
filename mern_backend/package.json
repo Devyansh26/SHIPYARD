@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "dev:once": "node src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test \"src/**/__tests__/*.test.js\""
   },
   "dependencies": {
     "cookie-parser": "^1.4.6",

@@ -12,6 +12,18 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 chars'),
   TOKEN_ENCRYPTION_KEY: z.string().min(1, 'TOKEN_ENCRYPTION_KEY is required'),
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  // How many reverse proxies sit in front of us, or an Express `trust proxy`
+  // expression ('1', 'loopback', '10.0.0.0/8', 'true').
+  //
+  // Optional, and OFF by default, because the default deployment exposes this
+  // process directly: trusting X-Forwarded-For with nothing in front lets any
+  // client spoof its own IP and so sidestep the auth rate limiter entirely.
+  // Set it to the number of hops ONLY when something you control terminates
+  // the request first -- the nginx in the frontend container sets it to '1'.
+  // Leaving it unset behind a proxy is the opposite failure: express-rate-limit
+  // then keys every user on the proxy's single IP, so one shared 120/15min
+  // bucket serves everybody.
+  TRUST_PROXY: z.string().min(1).optional(),
   // Vercel integration — optional: without it the OAuth "Connect Vercel"
   // button is disabled and users connect by pasting a personal token instead.
   VERCEL_CLIENT_ID: z.string().min(1).optional(),

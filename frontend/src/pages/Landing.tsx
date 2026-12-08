@@ -5,6 +5,7 @@ import { backendUrl } from '../lib/backend'
 import { useReveal } from '../lib/hooks'
 import { useTheme } from '../lib/theme'
 import type { User } from '../lib/types'
+import { SIGNED_IN_NAV } from '../lib/meta'
 import { Logo, Spinner, ThemeToggle } from '../components/ui'
 import { GithubMark, MoonIcon, SunIcon } from '../components/icons'
 import LivingHarborCanvas, {
@@ -93,19 +94,40 @@ export default function Landing({ user, loading }: { user: User | null; loading:
             <Logo />
           </Link>
 
+          {/* The nav changes with the session, because what it should offer
+              changes completely. Signed out, this page IS the product and the
+              links are its sections. Signed in, the pitch is already made and
+              the only question left is which of the two ways in you want, so
+              the four section links collapse to those two. Both lists are
+              hidden below `md` — the header CTA carries the page on mobile. */}
           <nav className="hidden items-center gap-7 text-sm font-medium text-muted md:flex">
-            <a href="#workflow" className="whitespace-nowrap shrink-0 transition hover:text-ink">
-              Workflow
-            </a>
-            <a href="#architecture" className="whitespace-nowrap shrink-0 transition hover:text-ink">
-              Architecture
-            </a>
-            <a href="#providers" className="whitespace-nowrap shrink-0 transition hover:text-ink">
-              Targets
-            </a>
-            <Link to="/debug" className="whitespace-nowrap shrink-0 transition hover:text-ink">
-              API Console
-            </Link>
+            {loading ? null : user ? (
+              SIGNED_IN_NAV.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  title={item.hint}
+                  className="whitespace-nowrap shrink-0 transition hover:text-ink"
+                >
+                  {item.label}
+                </Link>
+              ))
+            ) : (
+              <>
+                <a href="#workflow" className="whitespace-nowrap shrink-0 transition hover:text-ink">
+                  Workflow
+                </a>
+                <a href="#architecture" className="whitespace-nowrap shrink-0 transition hover:text-ink">
+                  Architecture
+                </a>
+                <a href="#providers" className="whitespace-nowrap shrink-0 transition hover:text-ink">
+                  Targets
+                </a>
+                <Link to="/debug" className="whitespace-nowrap shrink-0 transition hover:text-ink">
+                  API Console
+                </Link>
+              </>
+            )}
           </nav>
 
           <div className="shrink-0">
@@ -167,11 +189,15 @@ export default function Landing({ user, loading }: { user: User | null; loading:
               the lock-in.
             </h1>
 
-            {/* Single primary hero CTA: Explore workflow when signed in, Continue with GitHub otherwise */}
+            {/* Single primary hero CTA. Signed in it goes straight to the
+                workspace at /projects — it used to jump to the #workflow
+                section further down this page, which made a signed-in user
+                scroll through the pitch to find the product. Signed out it
+                starts the GitHub sign-in. */}
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {user ? (
-                <a
-                  href="#workflow"
+                <Link
+                  to="/projects"
                   className={`inline-flex items-stretch overflow-hidden rounded-xl border backdrop-blur-md transition duration-150 hover:-translate-y-0.5 ${
                     isNightLike
                       ? 'border-[#F7F3EC]/20 bg-[#FAF6EE]/94 text-[#181512] shadow-[0_14px_32px_-14px_rgba(0,0,0,0.72)] hover:bg-[#FFFFFF]'
@@ -179,7 +205,7 @@ export default function Landing({ user, loading }: { user: User | null; loading:
                   }`}
                 >
                   <span className="inline-flex items-center px-4 py-2.5 text-[13.5px] font-medium whitespace-nowrap">
-                    Explore workflow
+                    Open workspace
                   </span>
                   <span
                     className={`inline-flex items-center border-l px-3.5 py-2.5 font-mono text-[11.5px] whitespace-nowrap ${
@@ -190,7 +216,7 @@ export default function Landing({ user, loading }: { user: User | null; loading:
                   >
                     2D · 3D
                   </span>
-                </a>
+                </Link>
               ) : (
                 <a
                   href={OAUTH.github}
@@ -537,7 +563,15 @@ export default function Landing({ user, loading }: { user: User | null; loading:
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-5 text-xs text-faint">
           <Logo size={16} />
           <span>Self-hosted deployment platform</span>
+          {/* Same pair as `components/AppFooter.tsx`. The footer is now the
+              only route to the raw-API console, which moved out of the profile
+              menu. */}
           <div className="ml-auto flex items-center gap-4">
+            {user && (
+              <Link to="/connections" className="transition hover:text-ink">
+                Connections
+              </Link>
+            )}
             <Link to="/debug" className="transition hover:text-ink">
               API console
             </Link>

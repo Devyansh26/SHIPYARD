@@ -41,4 +41,10 @@ EXPOSE 8002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8002') + '/internal/v1/workers/health', timeout=3)"
 
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1", "--log-level", "info"]
+# JSON form wrapping `sh -c` so ${PORT} expands while `exec` keeps uvicorn as
+# PID 1 -- it is the shell-without-exec variant that eats SIGTERM. Keeps the
+# app and the HEALTHCHECK above on the SAME port when PORT is overridden.
+# Stays root: every docker call goes
+# through the bind-mounted /var/run/docker.sock, which is root-owned on the
+# host, so dropping privileges here would break every build and run.
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --workers 1 --log-level info"]
