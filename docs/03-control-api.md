@@ -1,5 +1,15 @@
 # 03 — Control API
 
+> [!WARNING]
+> **Design target, not current code.** This document was written before the
+> shipped implementation and still describes MongoDB/Mongoose and TypeScript.
+> Its reasoning survives — the service boundaries, the deployment state machine
+> and the internal contracts are the ones the code implements — but the storage
+> and language are not what runs. For current behaviour read the
+> [README](../README.md), [API.md](../API.md) and
+> [02-database-schema.md](02-database-schema.md). Where this file and the code
+> disagree, the code is right.
+
 > **Service**: `control-api` | **Runtime**: Node.js + Express + TypeScript | **Port**: `3001`
 > **Data Stores**: MongoDB (primary), Redis (BullMQ queues + session store backup)
 
@@ -15,16 +25,12 @@
 6. [Module: Services](#module-services)
 7. [Module: Deployments](#module-deployments)
 8. [Module: Env Vars](#module-env-vars)
-9. [Module: Domains](#module-domains)
-10. [Module: Connections](#module-connections)
-11. [Module: Resources](#module-resources)
-12. [Module: Webhooks](#module-webhooks)
-13. [Provider Adapter Pattern](#provider-adapter-pattern)
-14. [BullMQ Queues](#bullmq-queues)
-15. [Shared Utilities](#shared-utilities)
-16. [Middleware](#middleware)
-17. [Error Handling](#error-handling)
-18. [TDD Approach](#tdd-approach)
+9. [Provider Adapter Pattern](#provider-adapter-pattern)
+10. [BullMQ Queues](#bullmq-queues)
+11. [Shared Utilities](#shared-utilities)
+12. [Middleware](#middleware)
+13. [Error Handling](#error-handling)
+14. [TDD Approach](#tdd-approach)
 
 ---
 

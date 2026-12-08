@@ -23,3 +23,5 @@ dist/
 # Build scratch
 workspaces/
 CLAUDE.md
+
+scripts/
