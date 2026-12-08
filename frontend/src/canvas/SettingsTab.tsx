@@ -3,7 +3,7 @@ import { api } from '../api'
 import {
   errCode, errMessage,
   providerOf,
-  type AzureMeta, type CloudflareCatalogItem, type CloudflareOptions, type CloudflarePagesMeta,
+  type AzureMeta, type AwsMeta, type CloudflareCatalogItem, type CloudflareOptions, type CloudflarePagesMeta,
   type ContainerMeta,
   type DeployTarget, type DeployTargetOption, type PortMapping, type RailwayMeta,
   type RailwayOptions, type RenderMeta, type RenderOptions, type Service, type VercelMeta,
@@ -271,6 +271,7 @@ export function buildServiceConfig(
   // there must not turn into a type error here.
   provider?: DeployTarget,
   azure?: AzureMeta,
+  awsRoles?: AwsMeta,
 ): Record<string, unknown> {
   const config: Record<string, unknown> = { ...(service.serviceConfig ?? {}) }
   const vercel: VercelMeta = service.serviceConfig?.vercel ?? {}
@@ -307,6 +308,16 @@ export function buildServiceConfig(
       ...(service.serviceConfig?.azure ?? {}),
       ...(azure ?? {}),
     }
+    return config
+  }
+
+  if (resolvedProvider === 'aws') {
+    config.aws = { ...(service.serviceConfig?.aws ?? {}), ...(awsRoles ?? {}),
+      ...(service.serviceType === 'frontend' ? {
+        installCommand: form.installCommand.trim() || null,
+        buildCommand: form.buildCommand.trim() || null,
+        outputDirectory: awsRoles?.outputDirectory || form.outputDirectory.trim() || 'dist',
+      } : {}) }
     return config
   }
 
@@ -429,6 +440,7 @@ export default function SettingsTab({
       location: 'eastus',
     },
   )
+  const [awsRoles, setAwsRoles] = useState<AwsMeta>(() => service.serviceConfig?.aws ?? {})
 
   const [form, setForm] = useState<FormState>({
     name: service.name,
@@ -593,7 +605,7 @@ export default function SettingsTab({
     setError(null)
     setSaving(true)
     try {
-      const serviceConfig = buildServiceConfig(service, form, ports, provider, azure)
+      const serviceConfig = buildServiceConfig(service, form, ports, provider, azure, awsRoles)
 
       // A resource node has no repository, branch or build — sending the empty
       // strings would write `branch: 'main'` onto an R2 bucket. Name only.
@@ -647,6 +659,10 @@ export default function SettingsTab({
     if (!window.confirm(`Delete "${service.name}"?${extra}`)) return
     try {
       const r = await api.deleteService(projectId, service.id)
+      if (r?.cleanupPending) {
+        setError('AWS cleanup is pending. The service is preserved; retry deletion after cleanup completes or fails.')
+        return
+      }
       const orphaned = (r?.orphanedLinks ?? []) as { serviceName: string; varName: string }[]
       if (orphaned.length > 0) {
         window.alert(
@@ -754,6 +770,39 @@ export default function SettingsTab({
                 }}
               />
             )}
+            {provider === 'aws' && (
+              <div className="space-y-3 rounded-lg border border-line bg-sunken p-3">
+                <Field label="AWS deployment option"><select className={inputCls} value={awsRoles.deploymentType ?? (kind === 'frontend' ? 's3_cloudfront' : 'ecs_express')} onChange={e => { setAwsRoles(v => ({ ...v, deploymentType: e.target.value as AwsMeta['deploymentType'] })); setSaved(false) }}>
+                  {(kind === 'frontend' ? [['s3_cloudfront','S3 + CloudFront'],['amplify','Amplify Hosting']] : [['ecs_express','ECS Express Mode'],['ecs_fargate','ECS Fargate']]).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+                </select></Field>
+                {awsRoles.deploymentType !== 'amplify' && <>
+                  <Field label="CodeBuild service role ARN"><input className={inputCls} value={awsRoles.codeBuildRoleArn ?? ''} onChange={e => { setAwsRoles(v => ({ ...v, codeBuildRoleArn: e.target.value })); setSaved(false) }} /></Field>
+                  <p className="text-xs text-muted">Create a CodeBuild-trusted role with CloudWatch Logs access and access only to this service's isolated source/artifact bucket. Do not grant ECS, ECR, Secrets Manager, IAM, or deployment permissions. Application build commands run in a separate container without this role's credentials.</p>
+                </>}
+                {kind === 'backend' && <p className="text-xs text-muted">Create these IAM roles in AWS. SHIPYARD does not create IAM roles. The deployment role must have iam:PassRole only for the configured ARNs, constrained with iam:PassedToService.</p>}
+                {kind === 'backend' && awsRoles.deploymentType !== 'ecs_fargate' && <Field label="ECS Express infrastructure role ARN"><input className={inputCls} value={awsRoles.infrastructureRoleArn ?? ''} onChange={e => { setAwsRoles(v => ({ ...v, infrastructureRoleArn: e.target.value })); setSaved(false) }} /></Field>}
+                {kind === 'backend' && <Field label="Task execution role ARN"><input className={inputCls} value={awsRoles.taskExecutionRoleArn ?? ''} onChange={e => { setAwsRoles(v => ({ ...v, taskExecutionRoleArn: e.target.value })); setSaved(false) }} /></Field>}
+                {kind === 'backend' && <Field label="Container port"><input className={inputCls} type="number" min="1" max="65535" value={awsRoles.port ?? 3000} onChange={e => { setAwsRoles(v => ({ ...v, port: Number(e.target.value) })); setSaved(false) }} /></Field>}
+                {kind === 'backend' && awsRoles.deploymentType === 'ecs_fargate' && <>
+                  <Field label="ECS cluster ARN"><input className={inputCls} value={awsRoles.clusterArn ?? ''} onChange={e => setAwsRoles(v => ({ ...v, clusterArn: e.target.value }))} /></Field>
+                  <Field label="VPC ID"><input className={inputCls} value={awsRoles.vpcId ?? ''} onChange={e => setAwsRoles(v => ({ ...v, vpcId: e.target.value }))} /></Field>
+                  <Field label="Public ALB subnet IDs (comma separated)"><input className={inputCls} value={(awsRoles.albSubnetIds ?? []).join(',')} onChange={e => { setAwsRoles(v => ({ ...v, albSubnetIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })); setSaved(false) }} /></Field>
+                  <Field label="ALB security group IDs (comma separated)"><input className={inputCls} value={(awsRoles.albSecurityGroupIds ?? []).join(',')} onChange={e => { setAwsRoles(v => ({ ...v, albSecurityGroupIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })); setSaved(false) }} /></Field>
+                  <Field label="ECS task subnet IDs (comma separated; private recommended)"><input className={inputCls} value={(awsRoles.taskSubnetIds ?? []).join(',')} onChange={e => { setAwsRoles(v => ({ ...v, taskSubnetIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })); setSaved(false) }} /></Field>
+                  <Field label="ECS task security group IDs (comma separated)"><input className={inputCls} value={(awsRoles.taskSecurityGroupIds ?? []).join(',')} onChange={e => { setAwsRoles(v => ({ ...v, taskSecurityGroupIds: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })); setSaved(false) }} /></Field>
+                  <Field label="Assign public IP to tasks"><select className={inputCls} value={awsRoles.assignPublicIp === true ? 'true' : 'false'} onChange={e => { setAwsRoles(v => ({ ...v, assignPublicIp: e.target.value === 'true' })); setSaved(false) }}><option value="false">No (recommended)</option><option value="true">Yes</option></select></Field>
+                  <Field label="Existing target group ARN (optional)"><input className={inputCls} value={awsRoles.targetGroupArn ?? ''} onChange={e => setAwsRoles(v => ({ ...v, targetGroupArn: e.target.value }))} /></Field>
+                  {awsRoles.targetGroupArn && !awsRoles.managedTargetGroupArn && <Field label="Service endpoint URL"><input className={inputCls} value={awsRoles.endpointUrl ?? ''} onChange={e => setAwsRoles(v => ({ ...v, endpointUrl: e.target.value }))} /></Field>}
+                  {!awsRoles.targetGroupArn && <Field label="ACM certificate ARN (optional)"><input className={inputCls} value={awsRoles.certificateArn ?? ''} onChange={e => setAwsRoles(v => ({ ...v, certificateArn: e.target.value }))} /></Field>}
+                  {!awsRoles.targetGroupArn && <p className="text-xs text-muted">SHIPYARD creates a service-owned application load balancer and target group in your VPC. Configure the ALB security group for inbound HTTP/HTTPS. SHIPYARD adds only the application-port ingress rule from ALB security groups to task security groups. VPC, subnets, and security groups remain yours.</p>}
+                  <Field label="Health-check path"><input className={inputCls} value={awsRoles.healthCheckPath ?? '/'} onChange={e => setAwsRoles(v => ({ ...v, healthCheckPath: e.target.value }))} /></Field>
+                  <Field label="Task count"><input className={inputCls} type="number" min="1" max="100" value={awsRoles.desiredCount ?? 1} onChange={e => setAwsRoles(v => ({ ...v, desiredCount: Number(e.target.value) }))} /></Field>
+                  <Field label="CPU units"><input className={inputCls} value={awsRoles.cpu ?? '256'} onChange={e => setAwsRoles(v => ({ ...v, cpu: e.target.value }))} /></Field>
+                  <Field label="Memory (MiB)"><input className={inputCls} value={awsRoles.memory ?? '512'} onChange={e => setAwsRoles(v => ({ ...v, memory: e.target.value }))} /></Field>
+                </>}
+                {kind === 'backend' && awsRoles.deploymentType === 'ecs_fargate' && <Field label="Task role ARN (optional)"><input className={inputCls} value={awsRoles.taskRoleArn ?? ''} onChange={e => { setAwsRoles(v => ({ ...v, taskRoleArn: e.target.value })); setSaved(false) }} /></Field>}
+              </div>
+            )}
           </Section>
 
           <Section title="Source">
@@ -782,6 +831,13 @@ export default function SettingsTab({
 
           {isCloudflareTarget ? (
             <CloudflareFields form={form} set={set} setBool={setBool} options={cloudflareOptions} />
+          ) : kind === 'frontend' && provider === 'aws' ? (
+            <Section title="AWS frontend build">
+              <Field label="Install command"><input className={inputCls} placeholder="npm ci" value={form.installCommand} onChange={(e) => set('installCommand')(e.target.value)} /></Field>
+              <Field label="Build command"><input className={inputCls} placeholder="npm run build" value={form.buildCommand} onChange={(e) => set('buildCommand')(e.target.value)} /></Field>
+              <Field label="Artifact output directory"><input className={inputCls} placeholder="dist" value={awsRoles.outputDirectory ?? form.outputDirectory} onChange={e => setAwsRoles(v => ({ ...v, outputDirectory: e.target.value }))} /></Field>
+              {awsRoles.deploymentType === 'amplify' && <p className="text-xs text-muted">Amplify builds from GitHub after the separate Amplify authorization is connected.</p>}
+            </Section>
           ) : kind === 'frontend' ? (
             <Section title="Build">
               <Field
@@ -810,7 +866,7 @@ export default function SettingsTab({
             </Section>
           ) : (
             <>
-              {provider === 'azure' ? null : isRailwayTarget ? (
+              {provider === 'azure' || provider === 'aws' ? null : isRailwayTarget ? (
                 <RailwayFields
                   form={form}
                   set={set}
