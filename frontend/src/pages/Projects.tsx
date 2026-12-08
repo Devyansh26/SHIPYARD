@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { errCode, errMessage, type Project, type Repo, type User } from '../lib/types'
 import { TopBar } from '../components/TopBar'
+import AppFooter from '../components/AppFooter'
 import { Button, EmptyState, Field, Spinner } from '../components/ui'
 import { inputCls } from '../lib/meta'
 import CloudProvidersCard from '../integrations/CloudProvidersCard'
@@ -64,13 +65,13 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
   const canCreate = name.trim().length >= 2 && githubUrl.trim().length > 0 && !creating
 
   return (
-    <div className="min-h-dvh bg-page">
+    <div className="flex min-h-dvh flex-col bg-page">
       <TopBar user={user} onLogout={onLogout}>
         <span className="shrink-0 text-line-strong">/</span>
         <span className="text-sm font-medium text-ink">Projects</span>
       </TopBar>
 
-      <main className="mx-auto max-w-6xl px-5 py-10">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-10">
         {vercelFlag && (
           <div
             className={`mb-6 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-[13px] ${
@@ -230,6 +231,8 @@ export default function Projects({ user, onLogout }: { user: User; onLogout: () 
           <CloudProvidersCard />
         </div>
       </main>
+
+      <AppFooter />
     </div>
   )
 }
