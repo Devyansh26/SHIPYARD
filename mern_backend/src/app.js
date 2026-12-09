@@ -22,13 +22,37 @@ import deployTargetRoutes from './modules/targets/routes.js';
 import { serviceDeploymentRoutes, deploymentRoutes } from './modules/deployments/routes.js';
 import envVarRoutes from './modules/envvars/routes.js';
 import databaseRoutes from './modules/database/routes.js';
+import detectRoutes from './modules/detect/routes.js';
 import linkRoutes from './modules/links/routes.js';
 import internalRoutes from './modules/internal/routes.js';
 import agentRoutes from './modules/agent/routes.js';
 
+/**
+ * Translates TRUST_PROXY into what `app.set('trust proxy', ...)` expects.
+ *
+ * Express accepts a hop count, a boolean, or a comma-separated list of trusted
+ * addresses/subnets ('loopback', '10.0.0.0/8'). A bare number is the common
+ * case and must be passed as a Number, not the string '1' -- as a string
+ * Express treats it as an address list and trusts nothing.
+ */
+function parseTrustProxy(value) {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  const hops = Number(value);
+  return Number.isInteger(hops) && hops >= 0 ? hops : value;
+}
+
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+
+  // Only when explicitly configured -- see the TRUST_PROXY comment in
+  // config/env.js for why this is neither on nor off by default. Without it,
+  // a proxied deployment makes `req.ip` the proxy's address, which collapses
+  // the auth rate limiter below into one bucket shared by every user (and
+  // express-rate-limit logs ERR_ERL_UNEXPECTED_X_FORWARDED_FOR saying so).
+  if (env.TRUST_PROXY) app.set('trust proxy', parseTrustProxy(env.TRUST_PROXY));
+
   app.use(helmet());
   app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
@@ -68,6 +92,8 @@ export function createApp() {
   app.use('/api/v1/projects/:projectId/services/:serviceId/env', envVarRoutes);
   // The connection string behind a `database` node (Neon / MongoDB Atlas).
   app.use('/api/v1/projects/:projectId/services/:serviceId/database', databaseRoutes);
+  // Read-only: what install/build/start commands the repo's root directory implies.
+  app.use('/api/v1/projects/:projectId/services/:serviceId/detect', detectRoutes);
   // Cloudflare resource nodes (R2, D1, KV, TURN, Tunnels, etc.).
   app.use('/api/v1/projects/:projectId/cloudflare/resources', cloudflareProjectResourceRouter);
   // Database bindings: wiring a backend to a database node injects its

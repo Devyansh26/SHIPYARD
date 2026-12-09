@@ -1,8 +1,40 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { User } from '../lib/types'
+import { SIGNED_IN_NAV } from '../lib/meta'
 import { Button, Logo, ThemeToggle } from './ui'
 import { ChevronDown } from './icons'
+
+/**
+ * The two signed-in destinations. Hidden below `sm` because the breadcrumb
+ * children already compete for that space; both are still reachable from the
+ * profile menu and the footer.
+ */
+function SignedInNav() {
+  const { pathname } = useLocation()
+  return (
+    <nav className="hidden shrink-0 items-center gap-1 sm:flex">
+      {SIGNED_IN_NAV.map((item) => {
+        // `/projects/:id` is still "Manual deployment", so match the prefix
+        // rather than the exact path — otherwise the canvas highlights nothing.
+        const active = pathname === item.to || pathname.startsWith(`${item.to}/`)
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            title={item.hint}
+            aria-current={active ? 'page' : undefined}
+            className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition ${
+              active ? 'bg-raised text-ink' : 'text-muted hover:bg-raised hover:text-ink'
+            }`}
+          >
+            {item.label}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
 
 function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [open, setOpen] = useState(false)
@@ -60,12 +92,16 @@ function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
           >
             Projects
           </Link>
+          {/* Connections, not the API console: this is the menu a user opens
+              when a deploy says a provider is not connected. The raw-API
+              console moved to the footer — it is a debugging tool and does not
+              belong one click from Sign out. */}
           <Link
-            to="/debug"
+            to="/connections"
             onClick={() => setOpen(false)}
             className="block rounded-lg px-2.5 py-1.5 text-[13px] text-muted transition hover:bg-raised hover:text-ink"
           >
-            API console
+            Connections
           </Link>
           <button
             onClick={() => { setOpen(false); onLogout() }}
@@ -90,6 +126,12 @@ export function TopBar({
         </Link>
 
         {children ? <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div> : <div className="flex-1" />}
+
+        {/* The two ways in, once signed in: deploy it yourself, or have an
+            agent do it. Mirrors the signed-in nav on the landing page, so the
+            choice stays reachable from every page rather than only from the
+            marketing site. */}
+        {user && <SignedInNav />}
 
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle />

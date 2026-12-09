@@ -8,9 +8,13 @@ import { Spinner } from './components/ui'
 import Landing from './pages/Landing'
 import Projects from './pages/Projects'
 // React Flow is ~250kB; the landing page and project list should not pay for
-// it, so the canvas and the raw-API console load on demand.
+// it, so the canvas and the raw-API console load on demand. `/connections`
+// pulls in all five provider connect panels and `/agent` is a leaf page
+// nothing else links into, so both are lazy for the same reason.
 const ProjectCanvas = lazy(() => import('./pages/ProjectCanvas'))
 const DebugConsole = lazy(() => import('./App'))
+const Connections = lazy(() => import('./pages/Connections'))
+const Agent = lazy(() => import('./pages/Agent'))
 
 function FullPageSpinner() {
   return (
@@ -39,6 +43,11 @@ function Router() {
         <Route path="/" element={<Landing user={user} loading={loading} />} />
         <Route path="/projects" element={requireUser(<Projects user={user!} onLogout={logout} />)} />
         <Route path="/projects/:projectId" element={requireUser(<ProjectCanvas user={user!} onLogout={logout} />)} />
+        {/* The two signed-in destinations behind the nav. Both require a
+            session: /connections stores credentials, and /agent describes a
+            logged-in workflow, so neither has anything to show a visitor. */}
+        <Route path="/connections" element={requireUser(<Connections user={user!} onLogout={logout} />)} />
+        <Route path="/agent" element={requireUser(<Agent user={user!} onLogout={logout} />)} />
         {/* The original raw-API console, kept for debugging the backend directly. */}
         <Route path="/debug" element={<DebugConsole />} />
         <Route path="*" element={<Navigate to={user ? '/projects' : '/'} replace />} />

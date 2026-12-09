@@ -9,7 +9,8 @@
     "dev": "node --watch src/server.js",
     "dev:once": "node src/server.js",
     "start": "node src/server.js",
-    "check:azure": "node scripts/probe-azure-auth.mjs"
+    "check:azure": "node scripts/probe-azure-auth.mjs",
+    "test": "node --test \"src/**/__tests__/*.test.js\""
   },
   "dependencies": {
     "@langchain/core": "^1.5.2",

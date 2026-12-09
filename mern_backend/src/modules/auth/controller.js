@@ -14,7 +14,11 @@ import { exchangeCodeForToken, fetchGithubUser, oauthAuthorizeUrl, github } from
 export const SESSION_DAYS = 7;
 
 function sessionCookieOptions() {
-  const sameSite = env.COOKIE_SAMESITE; // lax dev, none+secure cross-site prod
+  // Production is always cross-origin when the frontend lives on a different
+  // host (Vercel / Cloudflare Pages vs Render). SameSite=Lax blocks the cookie
+  // on cross-origin fetch requests, which turns every authenticated call into a
+  // 401. SameSite=None + Secure works for both same-origin and cross-origin.
+  const sameSite = isProd ? 'none' : env.COOKIE_SAMESITE;
   return {
     httpOnly: true,
     secure: isProd || sameSite === 'none',
