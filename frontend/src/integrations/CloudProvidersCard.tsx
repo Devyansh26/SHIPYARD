@@ -3,7 +3,6 @@ import { api, OAUTH } from '../api'
 import { Button } from '../components/ui'
 import { type Connection } from '../lib/types'
 import AzureConnect from './AzureConnect'
-import AwsConnect from './AwsConnect'
 
 export default function CloudProvidersCard() {
   const [vercelConn, setVercelConn] = useState<Connection | null>(null)
@@ -82,7 +81,6 @@ export default function CloudProvidersCard() {
         </div>
 
         <AzureConnect />
-        <AwsConnect />
       </div>
     </section>
   )
