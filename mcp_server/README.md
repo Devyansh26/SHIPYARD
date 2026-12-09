@@ -2,6 +2,21 @@
 
 Unified Model Context Protocol (MCP) server over all SHIPYARD deployment platforms (**Vercel**, **Microsoft Azure**, **Cloudflare Pages**, **Render**, **Railway**, and **Self-hosted Containers**) plus **Neon** / **MongoDB Atlas** database links.
 
+### Streamable HTTP (for the control plane)
+
+Two transports serve the same tools:
+
+```bash
+npm start            # stdio, for local MCP clients (Claude Desktop, Cursor)
+npm run start:http    # streamable HTTP on :3002 (MCP_URL=http://localhost:3002/mcp)
+```
+
+The HTTP transport is what the control plane's agent harness uses in production,
+because it cannot spawn a process per request. Auth is per request: the incoming
+`Authorization: Bearer <shipyard token>` is what the tool handlers use to call
+the control API, so one process can serve several users without becoming them.
+`GET /health` reports readiness; everything else is `POST /mcp`.
+
 ## Setup
 
 ```bash
