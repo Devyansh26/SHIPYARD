@@ -89,6 +89,14 @@ export async function deleteProject(userId, projectId) {
     const e = new Error('Cannot delete project: non-terminal deployments in progress. Cancel them first.');
     e.status = 409; e.code = 'ACTIVE_DEPLOYMENTS'; throw e;
   }
+  const aws = await query(`SELECT COUNT(*)::int AS n FROM services s JOIN projects p ON p.project_id=s.project_id
+    WHERE s.project_id=$1 AND p.user_id=$2
+      AND (s.service_config->'aws' ?| ARRAY['bucket','artifactBucket','codeBuildProjectName','codeBuildLogGroup','distributionId','originAccessControlId','repositoryName','appId','amplifyAppId','expressServiceArn','ecsServiceName','logGroup','managedLoadBalancerArn','managedTargetGroupArn','secretArns'])
+      AND s.service_config->'aws'->'cleanup'->>'status' IS DISTINCT FROM 'complete'`, [projectId, userId]);
+  if (aws.rows[0].n > 0) {
+    const e = new Error('AWS cleanup must succeed before deleting this project. Retry deletion after cleanup completes.');
+    e.status = 409; e.code = 'AWS_CLEANUP_PENDING'; throw e;
+  }
   // services (and their deployments, env vars, domains) are ON DELETE CASCADE.
   await query(`DELETE FROM projects WHERE project_id = $1 AND user_id = $2`, [projectId, userId]);
 }

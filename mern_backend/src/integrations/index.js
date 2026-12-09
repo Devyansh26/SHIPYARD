@@ -19,6 +19,7 @@ import { createAzureAdapter } from './providers/azure/index.js';
 import { createRenderAdapter } from './providers/render/index.js';
 import { createRailwayAdapter } from './providers/railway/index.js';
 import { createCloudflareAdapter } from './providers/cloudflare/index.js';
+import { createAwsAdapter } from './providers/aws/index.js';
 
 registerProvider({
   providerType: 'vercel',
@@ -54,6 +55,16 @@ registerProvider({
   label: 'Azure',
   description: 'Runs in your own Azure subscription. Connected with Microsoft OAuth.',
   summaryLine: () => 'azure (per-user OAuth connection)',
+});
+
+registerProvider({
+  providerType: 'aws',
+  requiresConnection: true,
+  supportedServiceTypes: ['frontend', 'backend'],
+  createAdapter: createAwsAdapter,
+  label: 'Amazon Web Services',
+  description: 'Deploys to your AWS account using an assumed deployment role.',
+  summaryLine: () => 'aws (per-user role connection)',
 });
 
 registerProvider({

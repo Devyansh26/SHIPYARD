@@ -138,7 +138,7 @@ export default function App() {
               }}>rename</button>
               <button className="rounded border border-line px-2 text-xs text-danger" onClick={async () => {
                 if (!confirm(`Delete ${p.name}?`)) return
-                try { await api.deleteProject(p.id); show('DELETE /projects/:id', { ok: true }); setSelectedProject(null); refreshProjects() } catch (e) { show('delete error (409 = active deployments)', e) }
+                try { const result = await api.deleteProject(p.id); if (result?.cleanupPending) { show('AWS cleanup pending', result); return }; show('DELETE /projects/:id', { ok: true }); setSelectedProject(null); refreshProjects() } catch (e) { show('delete error (409 = active deployments or AWS cleanup)', e) }
               }}>delete</button>
             </li>
           ))}

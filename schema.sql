@@ -76,7 +76,7 @@ CREATE TRIGGER trg_users_updated_at
 CREATE TABLE IF NOT EXISTS provider_connections (
     connection_id VARCHAR(64) PRIMARY KEY,
     user_id VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    provider_type VARCHAR(50) NOT NULL CHECK (provider_type IN ('vercel', 'render', 'railway', 'cloudflare', 'azure', 'neon', 'atlas', 'homelab')),
+    provider_type VARCHAR(50) NOT NULL CHECK (provider_type IN ('vercel', 'render', 'railway', 'cloudflare', 'azure', 'aws', 'aws_amplify_github', 'neon', 'atlas', 'homelab')),
     external_account_id VARCHAR(255),
     credentials_ref TEXT NOT NULL, -- Encrypted format: enc:v1:<iv>:<tag>:<ciphertext>
     connection_status VARCHAR(50) NOT NULL DEFAULT 'active' CHECK (connection_status IN ('active', 'revoked', 'error')),
