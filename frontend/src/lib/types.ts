@@ -275,6 +275,44 @@ export type AzureMeta = {
   outputLocation?: string | null
 }
 
+export type AwsMeta = {
+  deploymentType?: 's3_cloudfront' | 'amplify' | 'ecs_express' | 'ecs_fargate'
+  codeBuildRoleArn?: string
+  infrastructureRoleArn?: string
+  taskExecutionRoleArn?: string
+  taskRoleArn?: string
+  clusterArn?: string
+  subnetIds?: string[]
+  securityGroupIds?: string[]
+  albSubnetIds?: string[]
+  albSecurityGroupIds?: string[]
+  taskSubnetIds?: string[]
+  taskSecurityGroupIds?: string[]
+  assignPublicIp?: boolean
+  targetGroupArn?: string
+  vpcId?: string
+  certificateArn?: string
+  healthCheckPath?: string
+  desiredCount?: number
+  managedLoadBalancerArn?: string
+  managedTargetGroupArn?: string
+  managedListenerArns?: string[]
+  loadBalancerDnsName?: string
+  endpointUrl?: string
+  port?: number
+  cpu?: string
+  memory?: string
+  outputDirectory?: string
+  installCommand?: string
+  amplifyAppId?: string
+  appId?: string
+  bucket?: string
+  distributionId?: string
+  repositoryName?: string
+  repositoryArn?: string
+  secretArns?: Record<string, string>
+}
+
 export type AzureSubscription = {
   subscriptionId: string
   displayName: string
@@ -378,6 +416,8 @@ export type Service = {
     vercel?: VercelMeta
     /** azure deployments (frontend or backend) */
     azure?: AzureMeta
+    /** AWS ECS IAM role ARNs configured by the account owner. */
+    aws?: AwsMeta
     /** backend services on the container target */
     container?: ContainerMeta
     /** backend services on the Render target */

@@ -1,4 +1,4 @@
-import { query } from '../../db/pool.js';
+import { pool, query } from '../../db/pool.js';
 import { ID } from '../../utils/ids.js';
 import { TERMINAL_STATUSES } from '../providers/vercel.js';
 
@@ -66,13 +66,28 @@ export async function assertNoActiveDeployment(serviceId) {
 }
 
 export async function createDeployment({ serviceId, commitSha, branch, configSnapshot }) {
-  const { rows } = await query(
-    `INSERT INTO deployments (deployment_id, service_id, commit_sha, branch, status, config_snapshot, started_at)
-     VALUES ($1, $2, $3, $4, 'queued', $5::jsonb, NOW())
-     RETURNING ${COLS}`,
-    [ID.deployment(), serviceId, commitSha, branch, JSON.stringify(configSnapshot ?? {})]
-  );
-  return rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query(`SELECT service_config->'aws'->'cleanup'->>'status' AS cleanup_status
+      FROM services WHERE service_id=$1 FOR UPDATE`, [serviceId]);
+    if (!locked.rows.length) {
+      const e = new Error('Service not found'); e.status = 404; e.code = 'NOT_FOUND'; throw e;
+    }
+    if (['pending', 'running', 'failed'].includes(locked.rows[0].cleanup_status)) {
+      const e = new Error('AWS cleanup is pending or failed. Retry service deletion after cleanup succeeds.');
+      e.status = 409; e.code = 'AWS_CLEANUP_PENDING'; throw e;
+    }
+    const { rows } = await client.query(
+      `INSERT INTO deployments (deployment_id, service_id, commit_sha, branch, status, config_snapshot, started_at)
+       VALUES ($1, $2, $3, $4, 'queued', $5::jsonb, NOW())
+       RETURNING ${COLS}`,
+      [ID.deployment(), serviceId, commitSha, branch, JSON.stringify(configSnapshot ?? {})]
+    );
+    await client.query('COMMIT');
+    return rows[0];
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
 }
 
 // config_snapshot is merged (jsonb ||) rather than replaced so concurrent

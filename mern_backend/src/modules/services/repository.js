@@ -1,6 +1,7 @@
 import { query } from '../../db/pool.js';
 import { ID } from '../../utils/ids.js';
 import { SERVICE_TYPES } from './serviceTypes.js';
+import { assertNoAwsCleanupPending } from '../aws/cleanup.js';
 
 // Single serializer so secret-looking values in service_config can be
 // redacted later in one place. Nothing secret is stored yet.
@@ -106,6 +107,7 @@ export async function getService(userId, projectId, serviceId) {
 
 export async function updateService(userId, projectId, serviceId, patch) {
   await getService(userId, projectId, serviceId);
+  await assertNoAwsCleanupPending(serviceId);
   if (patch.serviceType !== undefined) {
     const e = new Error('service_type is immutable after creation');
     e.status = 400; e.code = 'IMMUTABLE_FIELD'; throw e;
@@ -146,10 +148,18 @@ const ACTIVE = ['queued', 'validating', 'building', 'deploying', 'rolling_back']
 
 export async function deleteService(userId, projectId, serviceId) {
   await getService(userId, projectId, serviceId);
+  await assertNoAwsCleanupPending(serviceId);
   const { rows } = await query(`SELECT COUNT(*)::int AS n FROM deployments WHERE service_id=$1 AND status = ANY($2)`, [serviceId, ACTIVE]);
   if (rows[0].n > 0) {
     const e = new Error('Service has non-terminal deployments. Cancel them first.');
     e.status = 409; e.code = 'ACTIVE_DEPLOYMENTS'; throw e;
+  }
+  const aws = await query(`SELECT COUNT(*)::int AS n FROM services
+    WHERE service_id=$1 AND (service_config->'aws' ?| ARRAY['bucket','artifactBucket','codeBuildProjectName','codeBuildLogGroup','distributionId','originAccessControlId','repositoryName','appId','amplifyAppId','expressServiceArn','ecsServiceName','logGroup','managedLoadBalancerArn','managedTargetGroupArn','secretArns'])
+      AND service_config->'aws'->'cleanup'->>'status' IS DISTINCT FROM 'complete'`, [serviceId]);
+  if (aws.rows[0].n > 0) {
+    const e = new Error('AWS cleanup must succeed before deleting this service. Retry deletion after cleanup completes.');
+    e.status = 409; e.code = 'AWS_CLEANUP_PENDING'; throw e;
   }
   await query(
     `DELETE FROM services s USING projects p
@@ -173,6 +183,7 @@ export async function deleteService(userId, projectId, serviceId) {
  */
 export async function mergeServiceConfig(userId, projectId, serviceId, patch) {
   await getService(userId, projectId, serviceId);
+  await assertNoAwsCleanupPending(serviceId);
   const { rows } = await query(
     `UPDATE services s
        SET service_config = COALESCE(s.service_config, '{}'::jsonb) || $4::jsonb
@@ -209,6 +220,7 @@ export async function getOwnedServiceRow(userId, projectId, serviceId) {
 //           dependsOn explicitly (including []) to change them.
 export async function updateServiceCanvas(userId, projectId, serviceId, canvas) {
   await getService(userId, projectId, serviceId);
+  await assertNoAwsCleanupPending(serviceId);
   const { rows } = await query(
     `UPDATE services s
        SET service_config = COALESCE(s.service_config, '{}'::jsonb) || jsonb_build_object(

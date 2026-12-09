@@ -20,6 +20,9 @@ import {
   verifyAzureState,
 } from '../../integrations/providers/azure/auth/oauth.js';
 import { listAzureSubscriptions } from '../../integrations/providers/azure/auth/subscriptions.js';
+import {
+  startAwsConnection, completeAwsConnection, awsConnectionStatus, revokeAwsAuthorization,
+} from '../aws/connections.js';
 import { DATABASE_PROVIDERS, publicProvider } from '../providers/database.js';
 import {
   listConnections, upsertConnection, revokeConnection, findConnection, updateConnectionCredentials,
@@ -107,6 +110,55 @@ router.get('/', requireAuth, asyncHandler(async (req, res) => {
  */
 router.get('/database-providers', requireAuth, asyncHandler(async (_req, res) => {
   res.json({ providers: Object.values(DATABASE_PROVIDERS).map(publicProvider) });
+}));
+
+const awsSetupSchema = z.object({
+  accessKeyId: z.string().min(16).max(128),
+  secretAccessKey: z.string().min(20).max(256),
+  region: z.string().min(3).max(64),
+  sessionToken: z.string().min(16).max(4096).optional(),
+}).strict();
+
+router.post('/aws/setup', requireAuth, validate(awsSetupSchema), asyncHandler(async (req, res) => {
+  res.json(await startAwsConnection(req.userId, req.body));
+}));
+
+const awsConnectSchema = awsSetupSchema.extend({
+  challenge: z.string().min(32).max(4096),
+  roleArn: z.string().regex(/^arn:[^:]+:iam::\d{12}:role\/.+$/).max(1024),
+}).strict();
+
+router.post('/aws', requireAuth, validate(awsConnectSchema), asyncHandler(async (req, res) => {
+  const result = await completeAwsConnection(req.userId, req.body);
+  res.status(201).json(result);
+}));
+
+router.get('/aws', requireAuth, asyncHandler(async (req, res) => {
+  res.json({ connection: await awsConnectionStatus(req.userId) });
+}));
+
+router.delete('/aws', requireAuth, asyncHandler(async (req, res) => {
+  await revokeAwsAuthorization(req.userId, 'aws');
+  res.status(204).send();
+}));
+
+const amplifyGithubSchema = z.object({ token: z.string().min(20).max(4096) }).strict();
+router.post('/aws/amplify/github', requireAuth, validate(amplifyGithubSchema), asyncHandler(async (req, res) => {
+  const response = await fetch('https://api.github.com/user', { headers: { Authorization: `Bearer ${req.body.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'ShipYard' }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) {
+    const e = new Error('GitHub rejected the Amplify authorization token.'); e.status = 401; e.code = 'AMPLIFY_GITHUB_TOKEN_INVALID'; throw e;
+  }
+  const scopes = new Set((response.headers.get('x-oauth-scopes') ?? '').split(',').map((scope) => scope.trim()).filter(Boolean));
+  if (!scopes.has('repo') || !scopes.has('admin:repo_hook')) {
+    const e = new Error('Amplify authorization requires a GitHub token with repo and admin:repo_hook scopes.'); e.status = 400; e.code = 'AMPLIFY_GITHUB_SCOPES_REQUIRED'; throw e;
+  }
+  const account = await response.json();
+  const credentialsRef = encryptSecret(req.body.token);
+  const connection = await upsertConnection(req.userId, { providerType: 'aws_amplify_github', externalAccountId: String(account.id), credentialsRef });
+  res.status(201).json({ connection, githubLogin: account.login, requiredAccess: 'repository contents read and webhook administration for repositories connected to Amplify' });
+}));
+router.delete('/aws/amplify/github', requireAuth, asyncHandler(async (req, res) => {
+  await revokeAwsAuthorization(req.userId, 'aws_amplify_github'); res.status(204).send();
 }));
 
 // --- OAuth ("Connect Vercel" button) ----------------------------------------

@@ -31,6 +31,12 @@ import { mergeServiceConfig } from '../services/repository.js';
 import { loadEnvForDeploy } from '../envvars/repository.js';
 import { refreshUrlLinks } from '../links/service.js';
 import { query } from '../../db/pool.js';
+import crypto from 'node:crypto';
+import { parseAwsCredentials } from '../../integrations/providers/aws/auth/credentials.js';
+import { issueAwsWorkerGrant, grantJti, getAwsJobSource } from '../aws/workerGrants.js';
+import { decryptSecret } from '../../utils/crypto.js';
+import { assertNoAwsCleanupPending } from '../aws/cleanup.js';
+import { withAwsDeploymentStatusLock } from '../aws/finalizationLock.js';
 import {
   getOwnedService, assertNoActiveDeployment, createDeployment, patchDeployment,
   getOwnedDeployment, listDeploymentsForService, incrementUserDeployments, serializeDeployment,
@@ -123,6 +129,7 @@ function buildSnapshot(service, parsed, vercelCfg) {
 
 export async function triggerDeployment(userId, projectId, serviceId, opts = {}) {
   const service = await getOwnedService(userId, projectId, serviceId);
+  await assertNoAwsCleanupPending(serviceId);
   const target = await resolveTarget(userId, service);
 
   await assertNoActiveDeployment(serviceId);
@@ -141,6 +148,7 @@ export async function triggerDeployment(userId, projectId, serviceId, opts = {})
 
   const vercelCfg = (service.service_config ?? {}).vercel ?? {};
   const azureCfg = (service.service_config ?? {}).azure ?? {};
+  const awsCfg = (service.service_config ?? {}).aws ?? {};
   const renderCfg = renderConfig(service.service_config);
   const railwayCfg = railwayConfig(service.service_config);
   const isRender = target.provider === 'render';
@@ -193,7 +201,7 @@ export async function triggerDeployment(userId, projectId, serviceId, opts = {})
 
   // A container job sits on a queue until a worker claims it, so it starts as
   // `queued`; Vercel and Render start building the moment we call them.
-  const initialStatus = target.provider === 'container' ? 'queued' : 'validating';
+  const initialStatus = ['container', 'aws'].includes(target.provider) ? 'queued' : 'validating';
 
   // The row exists before any provider call, so a failure stays visible as a
   // `failed` deployment instead of vanishing.
@@ -217,6 +225,18 @@ export async function triggerDeployment(userId, projectId, serviceId, opts = {})
 
     const envVars = await loadEnvForDeploy(serviceId);
 
+    let amplifyGithubToken = null;
+    if (target.provider === 'aws' && (awsCfg.deploymentType ?? (service.service_type === 'frontend' ? 's3_cloudfront' : 'ecs_express')) === 'amplify') {
+      const auth = await requireConnection(userId, 'aws_amplify_github');
+      amplifyGithubToken = decryptSecret(auth.credentials_ref);
+    }
+
+      let awsResourceConfig = { ...awsCfg };
+      if (target.provider === 'aws' && target.connection) {
+        const awsIdentity = parseAwsCredentials(target.connection.credentials_ref);
+        awsResourceConfig = { ...awsResourceConfig, accountId: String(target.connection.external_account_id), connectionId: String(target.connection.connection_id), roleArn: awsIdentity.roleArn };
+        awsIdentity.accessKeyId = ''; awsIdentity.secretAccessKey = ''; awsIdentity.sessionToken = '';
+      }
     const project = await target.adapter.ensureProject({
       serviceId: service.service_id,
       serviceType: service.service_type,
@@ -232,6 +252,12 @@ export async function triggerDeployment(userId, projectId, serviceId, opts = {})
       outputDirectory: vercelCfg.outputDirectory ?? null,
       // --- Azure only.
       azure: azureCfg,
+      aws: awsCfg,
+      ...(amplifyGithubToken ? { amplifyGithubToken } : {}),
+      ...(target.provider === 'aws' ? { onAwsResource: async (awsResources) => {
+        awsResourceConfig = { ...awsResourceConfig, ...awsResources };
+        await mergeServiceConfig(userId, projectId, serviceId, { aws: awsResourceConfig });
+      } } : {}),
       // --- Render / Railway only. Ignored by the Vercel, Azure and container
       // adapters, which destructure only the fields they name.
       parsedRepo: parsed,
@@ -250,6 +276,75 @@ export async function triggerDeployment(userId, projectId, serviceId, opts = {})
       return await deployToContainer({
         userId, service, parsed, branch, commitSha, envVars, row, snapshot, adapter: target.adapter,
       });
+    }
+
+    if (target.provider === 'aws') {
+      const settings = project.settings ?? {};
+      if (Object.keys(settings).length) {
+        await mergeServiceConfig(userId, projectId, serviceId, { aws: { ...awsCfg, ...settings } });
+      }
+      const deploymentType = settings.deploymentType ?? awsCfg.deploymentType ?? (service.service_type === 'frontend' ? 's3_cloudfront' : 'ecs_express');
+      const awsIdentity = parseAwsCredentials(target.connection.credentials_ref);
+      const roleArn = awsIdentity.roleArn;
+      awsIdentity.accessKeyId = ''; awsIdentity.secretAccessKey = ''; awsIdentity.sessionToken = '';
+      const awsMeta = { ...settings, accountId: String(target.connection.external_account_id), connectionId: String(target.connection.connection_id), roleArn, deploymentType, appId: settings.appId, branch, region: settings.region ?? awsCfg.region };
+      if (deploymentType === 'amplify') {
+        const started = await target.adapter.deploy({ projectId: project.id, ref: branch, commitSha, aws: { ...awsCfg, deploymentType }, envVars, amplifyGithubToken });
+        const updated = await patchDeployment(row.deployment_id, { status: started.status, url: started.url,
+          snapshotPatch: { aws: { accountId: String(target.connection.external_account_id), connectionId: String(target.connection.connection_id), deploymentType }, provider: { ...snapshot.provider, type: 'aws', projectId: project.id, projectName: project.name,
+            deploymentId: started.providerDeploymentId, inspectorUrl: started.inspectorUrl ?? null, awsMeta: { ...awsMeta, ...(started.meta ?? {}) } },
+            env: { count: envVars.length, keys: envVars.map((v) => v.key) } }, finished: false });
+        await incrementUserDeployments(userId); return serializeDeployment(updated);
+      }
+      const envResult = await target.adapter.syncEnv({ projectId: project.id, vars: envVars, context: { serviceId: String(serviceId), aws: awsCfg } });
+      const runtimeAwsCfg = { ...awsCfg, ...(envResult.secretArns ? { secretArns: envResult.secretArns } : {}) };
+      if (envResult.secretArns) await mergeServiceConfig(userId, projectId, serviceId, { aws: runtimeAwsCfg });
+      const credentials = parseAwsCredentials(target.connection.credentials_ref);
+      const sourceKey = `shipyard-source/${String(serviceId)}/${String(row.deployment_id)}.tar.gz`;
+      const artifactPath = `shipyard-artifacts/${String(serviceId)}/${String(row.deployment_id)}`;
+      const resourceScope = deploymentType === 's3_cloudfront'
+        ? { operation: 's3-upload', bucket: settings.bucket, bucketArn: `arn:aws:s3:::${settings.bucket}`, prefix: `${serviceId}/`, distributionId: settings.distributionId, artifactBucket: settings.artifactBucket ?? settings.bucket, artifactPrefix: `${artifactPath}/artifact/`, sourceKey, url: settings.url ?? null }
+        : { operation: 'ecr-push', repository_name: settings.repositoryName, repository_arn: settings.repositoryArn,
+          image_uri: `${String(settings.imageUri).replace(/:[^:]*$/, '')}:${String(row.deployment_id).replace(/[^a-zA-Z0-9_.-]/g, '-')}`,
+          account_id: credentials.roleArn.split(':')[4], artifactBucket: settings.artifactBucket, artifactPrefix: `${artifactPath}/artifact/`, sourceKey, url: null };
+      const jobId = `${row.deployment_id}-${crypto.randomUUID()}`;
+      const claims = { jobId, serviceId: String(serviceId), projectId: String(projectId), deploymentId: String(row.deployment_id), userId: String(userId), accountId: String(target.connection.external_account_id), externalId: credentials.externalId, roleArn: credentials.roleArn, revision: commitSha, repository: parsed.fullName };
+      const sourceGrant = issueAwsWorkerGrant(claims, 'source', { repository: parsed.fullName, revision: commitSha });
+      awsMeta.secretArns = runtimeAwsCfg.secretArns ?? {};
+      awsMeta.serviceId = String(serviceId);
+      awsMeta.revision = commitSha;
+      awsMeta.resourceScopeHash = crypto.createHash('sha256').update(JSON.stringify(resourceScope)).digest('hex');
+      await patchDeployment(row.deployment_id, { status: 'building', snapshotPatch: { provider: { ...snapshot.provider, type: 'aws', projectId: project.id,
+        projectName: project.name, deploymentId: String(row.deployment_id), jobId, awsMeta, sourceGrantJti: grantJti(sourceGrant) },
+        aws: { accountId: String(target.connection.external_account_id), connectionId: String(target.connection.connection_id), deploymentType },
+        env: { count: envVars.length, keys: envVars.map((v) => v.key) } } });
+      const sourceArchive = await getAwsJobSource(sourceGrant);
+      const started = await target.adapter.deploy({
+        aws: { ...runtimeAwsCfg, deploymentType },
+        awsBuild: {
+          projectName: settings.codeBuildProjectName,
+          jobId,
+          serviceId: String(serviceId),
+          accountId: String(target.connection.external_account_id),
+          revision: commitSha,
+          resourceScope,
+          resourceScopeHash: awsMeta.resourceScopeHash,
+          bucket: resourceScope.artifactBucket,
+          sourceKey,
+          artifactPath,
+          deploymentId: String(row.deployment_id),
+          operation: deploymentType,
+          region: settings.region ?? credentials.region,
+          build: { root_directory: service.root_directory || '.', build_command: service.service_type === 'frontend' ? runtimeAwsCfg.buildCommand ?? service.build_command : service.build_command, install_command: runtimeAwsCfg.installCommand ?? null,
+            output_directory: runtimeAwsCfg.outputDirectory ?? (service.service_config?.vercel?.outputDirectory || 'dist') },
+          publicEnv: service.service_type === 'frontend' ? Object.fromEntries(envVars.filter((v) => !v.sensitive && !/^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN|SECURITY_TOKEN|CONTAINER_CREDENTIALS_)/i.test(v.key)).map((v) => [v.key, v.value])) : {},
+          sourceArchive: sourceArchive.body,
+        },
+      });
+      await incrementUserDeployments(userId);
+      return serializeDeployment(await patchDeployment(row.deployment_id, { status: started.status, url: started.url,
+        snapshotPatch: { provider: { ...snapshot.provider, type: 'aws', projectId: project.id, projectName: project.name, deploymentId: String(row.deployment_id), jobId,
+          awsMeta: { ...awsMeta, ...resourceScope, ...(resourceScope.image_uri ? { imageUri: resourceScope.image_uri } : {}), ...(started.meta ?? {}) } } }, finished: false }));
     }
 
     // Pin the provider-side service id so later deploys address it directly
@@ -463,17 +558,35 @@ export async function syncDeployment(userId, row) {
     // `projectId` off it (its deploys nest under a service), Railway picks
     // `railway` (its deploys are filtered by project + environment + service),
     // and Vercel ignores it entirely.
-    const state = await adapter.status(providerRef.deploymentId, providerRef);
-    if (state.status === row.status && !state.url && !state.errorMessage) return row;
-    return await patchDeployment(row.deployment_id, {
-      status: state.status,
-      url: state.url,
-      snapshotPatch: {
-        provider: { ...providerRef, readyState: state.readyState },
-        ...(state.errorMessage ? { errorMessage: state.errorMessage } : {}),
-      },
-      finished: state.finished,
-    });
+    const sync = async () => {
+      const state = await adapter.status(providerRef.deploymentId, providerRef);
+      if (state.status === row.status && !state.url && !state.errorMessage) return row;
+      const awsStateMeta = providerRef.type === 'aws' ? { ...(state.meta ?? {}) } : {};
+      const serviceConfigPatch = awsStateMeta.serviceConfigPatch;
+      delete awsStateMeta.serviceConfigPatch;
+      if (providerRef.type === 'aws' && serviceConfigPatch && row.project_id) {
+        await mergeServiceConfig(userId, row.project_id, row.service_id, { aws: serviceConfigPatch });
+      }
+      const updated = await patchDeployment(row.deployment_id, {
+        status: state.status,
+        url: state.url,
+        snapshotPatch: {
+          provider: { ...providerRef, readyState: state.readyState,
+            ...(providerRef.type === 'aws' && state.meta ? { awsMeta: { ...(providerRef.awsMeta ?? {}), ...awsStateMeta } } : {}) },
+          ...(state.errorMessage ? { errorMessage: state.errorMessage } : {}),
+        },
+        finished: state.finished,
+      });
+      if (providerRef.type === 'aws' && awsStateMeta.finalizedBuildId === providerRef.awsMeta?.codeBuildBuildId) {
+        await adapter.cleanupBuildArtifacts({ ...providerRef, awsMeta: { ...(providerRef.awsMeta ?? {}), ...awsStateMeta } }).catch(() => {});
+      }
+      return updated;
+    };
+    if (providerRef.type === 'aws') {
+      const result = await withAwsDeploymentStatusLock(row.deployment_id, sync);
+      return result.locked ? result.value : row;
+    }
+    return await sync();
   } catch (e) {
     // A deployment the provider no longer knows about is dead; anything else is
     // transient and must not corrupt a running deployment.
@@ -558,6 +671,18 @@ export async function getDeploymentLogs(userId, deploymentId) {
   const row = await getOwnedDeployment(userId, deploymentId);
   const providerRef = (row.config_snapshot ?? {}).provider ?? {};
   if (!providerRef.deploymentId) return { logs: [], note: 'No provider deployment was created.' };
+  if (providerRef.type === 'aws') {
+    const { rows } = await query(`SELECT created_at, stream, log_content FROM deployment_logs
+      WHERE deployment_id=$1 ORDER BY created_at ASC`, [deploymentId]);
+    const buildLogs = rows.map((entry) => ({ at: entry.created_at, level: entry.stream === 'stderr' ? 'error' : 'info', text: entry.log_content }));
+    try {
+      const adapter = await adapterForDeployment(userId, providerRef);
+      const remote = adapter ? await adapter.logs(providerRef.deploymentId, { ...providerRef, context: providerRef }) : [];
+      return { logs: [...buildLogs, ...(Array.isArray(remote) ? remote : remote?.logs ?? [])] };
+    } catch {
+      return { logs: buildLogs, note: 'AWS is disconnected; provider logs are unavailable.' };
+    }
+  }
   if (providerRef.type === 'container') {
     // Build output lives with the worker; CMS only owns the queue. Streaming it
     // back is what `deployment_logs` / the CDS service are for.
@@ -735,10 +860,17 @@ export async function removeProviderEnv(userId, serviceId, key) {
   const adapter = await adapterForDeployment(userId, providerRef);
   // A container carries its env inside the job, so there is nothing to clean up.
   if (!adapter) return { skipped: 'inline-env' };
-  return adapter.removeEnv({
+  const result = await adapter.removeEnv({
     projectId,
     key,
     railway: providerRef.railway ?? null,
-    context: providerRef.azureMeta ?? providerRef.projectSettings ?? {},
+    context: providerRef.awsMeta ?? providerRef.azureMeta ?? providerRef.projectSettings ?? {},
   });
+  if (providerRef.type === 'aws' && providerRef.awsMeta?.secretArns?.[key]) {
+    const service = await getOwnedService(userId, projectId, serviceId);
+    const secretArns = { ...(service.service_config?.aws?.secretArns ?? {}) };
+    delete secretArns[key];
+    await mergeServiceConfig(userId, projectId, serviceId, { aws: { ...service.service_config.aws, secretArns } });
+  }
+  return result;
 }
