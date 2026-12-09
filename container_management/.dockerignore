@@ -1,0 +1,19 @@
+# Tests are excluded from the image: the suite is fully mocked (fakeredis +
+# httpx.MockTransport) and is run from a venv on the host, per README.md.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+conftest.py
+test_*.py
+pytest.ini
+requirements-dev.txt
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+README.md

@@ -1,4 +1,5 @@
 import { CREDENTIALS, backendUrl } from './lib/backend';
+import type { StackDetection } from './lib/types';
 
 // `credentials: 'include'` is what sends the session cookie cross-origin. It
 // was already here for the same-origin case; it is load-bearing once the API
@@ -35,12 +36,32 @@ export const api = {
   updateProject: (id: string, data: unknown) => req(`/api/v1/projects/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteProject: (id: string) => req(`/api/v1/projects/${id}`, { method: 'DELETE' }),
   services: (pid: string) => req(`/api/v1/projects/${pid}/services`),
+  // Agent harness: a thread is the unit LangGraph checkpoints, and it is
+  // created lazily on the first message.
+  agentThread: (projectId: string) =>
+    req('/api/v1/agent/threads', { method: 'POST', body: JSON.stringify({ projectId }) }) as Promise<{ threadId: string }>,
   createService: (pid: string, data: unknown) => req(`/api/v1/projects/${pid}/services`, { method: 'POST', body: JSON.stringify(data) }),
   updateService: (pid: string, sid: string, data: unknown) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteService: (pid: string, sid: string) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'DELETE' }),
   // Canvas layout is merged into service_config.canvas server-side.
   saveCanvas: (pid: string, sid: string, canvas: { x: number; y: number; dependsOn?: string[] }) =>
     req(`/api/v1/projects/${pid}/services/${sid}/canvas`, { method: 'PATCH', body: JSON.stringify(canvas) }),
+  // What install/build/start commands a repository directory implies. Read-only
+  // — it writes nothing, so the Settings form can call it with the root
+  // directory the user has typed but not yet saved and still show a result for
+  // it. Overrides are optional; anything omitted falls back to the saved row.
+  detectStack: (
+    pid: string,
+    sid: string,
+    over: { rootDirectory?: string; branch?: string; repository?: string } = {},
+  ) => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(over)) if (v) q.set(k, v)
+    const qs = q.toString()
+    return req(
+      `/api/v1/projects/${pid}/services/${sid}/detect${qs ? `?${qs}` : ''}`,
+    ) as Promise<{ detection: StackDetection }>
+  },
   health: () => req('/api/v1/health'),
   ready: () => req('/api/v1/ready'),
 

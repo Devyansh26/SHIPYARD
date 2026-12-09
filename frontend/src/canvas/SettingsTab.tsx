@@ -6,12 +6,14 @@ import {
   type AzureMeta, type AwsMeta, type CloudflareCatalogItem, type CloudflareOptions, type CloudflarePagesMeta,
   type ContainerMeta,
   type DeployTarget, type DeployTargetOption, type PortMapping, type RailwayMeta,
-  type RailwayOptions, type RenderMeta, type RenderOptions, type Service, type VercelMeta,
+  type RailwayOptions, type RenderMeta, type RenderOptions, type Service, type StackDetection,
+  type VercelMeta,
 } from '../lib/types'
 import { Button, Field, Spinner } from '../components/ui'
 import { CloudflareMark, ExternalIcon, PlusIcon, RailwayMark, RenderMark, TrashIcon } from '../components/icons'
 import { TYPE_META, inputCls } from '../lib/meta'
 import AzureServiceSettings from '../integrations/AzureServiceSettings'
+import DetectCommands, { type ApplyRow } from './DetectCommands'
 
 /**
  * Settings differ per service type because the deployment targets differ:
@@ -148,6 +150,21 @@ const FRAMEWORKS = [
   { value: 'astro', label: 'Astro' },
 ]
 
+/**
+ * The Cloudflare Pages preset slugs, used only to check that a *detected*
+ * preset is one this dropdown can actually show. The list the user picks from
+ * still comes from `GET /connections/cloudflare/options`; this is the offline
+ * fallback for the check, mirroring `FRAMEWORK_PRESETS` in
+ * `modules/cloudflare/config.js`. Setting a value no `<option>` matches leaves
+ * the select blank, which reads as "the preset was cleared".
+ */
+const CF_PRESET_VALUES = [
+  '', 'vite', 'create-react-app', 'nextjs', 'nuxtjs', 'svelte', 'astro', 'remix', 'angular', 'vue',
+]
+
+/** The Render runtimes, same role as `CF_PRESET_VALUES` — mirrors `RUNTIMES`. */
+const RENDER_RUNTIME_VALUES = ['node', 'python', 'ruby', 'go', 'rust', 'elixir', 'docker']
+
 const DB_ENGINES = ['postgres', 'mongodb']
 
 const CPU_PRESETS = ['', '0.25', '0.5', '1.0', '2.0']
@@ -212,6 +229,13 @@ export type FormState = {
 }
 
 type SetField = (k: keyof FormState) => (v: string) => void
+
+/**
+ * The `FormState` keys that hold a string. Command detection can only ever
+ * fill one of these, and naming them keeps `applyDetection` from needing a
+ * cast that would also let it write a string into `cfBuildCaching`.
+ */
+type TextField = { [K in keyof FormState]: FormState[K] extends string ? K : never }[keyof FormState]
 
 export function toPortRows(ports: PortMapping[] | undefined): PortRow[] {
   if (!ports || ports.length === 0) {
@@ -601,6 +625,85 @@ export default function SettingsTab({
     && form.renderRuntime !== 'docker'
     && form.startCommand.trim() === ''
 
+  /**
+   * Maps one detection onto the fields THIS service actually has.
+   *
+   * It has to be target-aware, not just type-aware, because the same detected
+   * build command lands in a different place per provider: Vercel reads the
+   * `build_command` column, Cloudflare Pages reads only its own
+   * `service_config.cloudflare` block (`modules/cloudflare/config.js`), and
+   * Render additionally wants a runtime. Writing a field the active form does
+   * not render would change the deploy with nothing on screen to show it.
+   *
+   * A row is produced only when detection has a value AND it differs from what
+   * the field holds — so "nothing to change" is a visible, honest outcome.
+   */
+  const planDetection = useCallback((d: StackDetection): ApplyRow[] => {
+    const rows: ApplyRow[] = []
+    const push = (key: TextField, label: string, next: string | null) => {
+      const value = String(next ?? '').trim()
+      if (value === '') return
+      const current = String(form[key] ?? '')
+      if (current === value) return
+      rows.push({ key, label, next: value, current })
+    }
+
+    const cfPresets = cloudflareOptions?.frameworks.map((f) => f.value) ?? CF_PRESET_VALUES
+    const renderRuntimes = renderOptions?.runtimes ?? RENDER_RUNTIME_VALUES
+
+    if (isCloudflareTarget) {
+      push('cfBuildCommand', 'Build', d.commands.buildCommand)
+      push('cfDestinationDir', 'Output dir', d.outputDirectory)
+      if (cfPresets.includes(d.frameworkPreset)) push('cfFramework', 'Framework', d.frameworkPreset)
+    } else if (kind === 'frontend') {
+      push('installCommand', 'Install', d.commands.installCommand)
+      push('buildCommand', 'Build', d.commands.buildCommand)
+      push('outputDirectory', 'Output dir', d.outputDirectory)
+      push('startCommand', 'Start', d.commands.startCommand)
+      if (FRAMEWORKS.some((f) => f.value === d.frameworkPreset)) {
+        push('framework', 'Framework', d.frameworkPreset)
+      }
+    } else {
+      // Every backend target reads the three columns — container, Render,
+      // Railway and Azure App Service alike.
+      push('buildCommand', 'Build', d.commands.buildCommand)
+      push('startCommand', 'Start', d.commands.startCommand)
+      push('preDeployCommand', 'Pre-deploy', d.commands.preDeployCommand)
+      if (isRenderTarget && d.runtime && renderRuntimes.includes(d.runtime)) {
+        push('renderRuntime', 'Runtime', d.runtime)
+      }
+    }
+    return rows
+  }, [form, kind, isCloudflareTarget, isRenderTarget, cloudflareOptions, renderOptions])
+
+  /** Writes the accepted rows into the form. Saving is still the user's call. */
+  const applyDetection = useCallback((rows: ApplyRow[]) => {
+    setForm((f) => {
+      const next = { ...f }
+      // `ApplyRow.key` is a plain string so `DetectCommands` need not import
+      // `FormState`; `planDetection` above is the only producer and it only
+      // ever emits a `TextField`.
+      for (const r of rows) next[r.key as TextField] = r.next
+      return next
+    })
+    setSaved(false)
+  }, [])
+
+  /**
+   * Detect unprompted for a service that has nothing configured yet — a node
+   * added a moment ago. The point of the feature is arriving at this tab with
+   * the commands already filled in, and a service that has any of them set is
+   * one the user has already been through, so it is left alone.
+   *
+   * Read from the saved row rather than the form so typing cannot flip it.
+   */
+  const autoDetect = (kind === 'frontend' || kind === 'backend')
+    && (service.repository ?? '').trim() !== ''
+    && (service.buildCommand ?? '') === ''
+    && (service.startCommand ?? '') === ''
+    && (vercel.installCommand ?? '') === ''
+    && (cloudflare.buildCommand ?? '') === ''
+
   async function save() {
     setError(null)
     setSaving(true)
@@ -827,6 +930,20 @@ export default function SettingsTab({
             >
               <input className={inputCls} value={form.rootDirectory} onChange={(e) => set('rootDirectory')(e.target.value)} />
             </Field>
+            {/* Confirming the root directory is also what detects the stack:
+                the button reads that one directory and offers the install /
+                build / start commands it implies. It writes nothing — the
+                fields below are filled, and Save is still a separate step. */}
+            <DetectCommands
+              projectId={projectId}
+              serviceId={service.id}
+              repository={form.repository}
+              branch={form.branch}
+              rootDirectory={form.rootDirectory}
+              plan={planDetection}
+              onApply={applyDetection}
+              autoDetect={autoDetect}
+            />
           </Section>
 
           {isCloudflareTarget ? (

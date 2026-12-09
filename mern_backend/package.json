@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "dev:once": "node src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "check:azure": "node scripts/probe-azure-auth.mjs",
+    "test": "node --test \"src/**/__tests__/*.test.js\""
   },
   "dependencies": {
     "@aws-sdk/client-amplify": "^3.1186.0",
@@ -22,6 +24,11 @@
     "@aws-sdk/client-s3": "^3.1186.0",
     "@aws-sdk/client-secrets-manager": "^3.1186.0",
     "@aws-sdk/client-sts": "^3.1186.0",
+    "@langchain/core": "^1.5.2",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
+    "@langchain/mcp-adapters": "^2.0.3",
+    "@langchain/openai": "^1.8.6",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",

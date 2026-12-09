@@ -1,0 +1,13 @@
+# Build context hygiene: everything below either bloats the image, leaks
+# secrets, or is regenerated inside the build.
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+npm-debug.log*
+.DS_Store

@@ -290,3 +290,29 @@ CREATE TABLE IF NOT EXISTS deployment_events (
 
 CREATE INDEX IF NOT EXISTS idx_deployment_events_chronological 
     ON deployment_events (deployment_id, created_at ASC);
+
+-- =============================================================================
+-- 13. AGENT THREADS
+-- =============================================================================
+-- Ownership for the LangGraph harness. The checkpointer owns its own tables
+-- (checkpoints, checkpoint_writes, checkpoint_blobs) and knows nothing about who
+-- a thread belongs to, so this table is the permission check: every agent route
+-- resolves a thread through (thread_id, user_id) before resuming it.
+--
+-- No messages live here. Conversation state is LangGraph's to store; duplicating
+-- it would create a second source of truth for what the agent has already said.
+CREATE TABLE IF NOT EXISTS agent_threads (
+    thread_id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    project_id VARCHAR(64) NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    title VARCHAR(120),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_threads_user_project ON agent_threads (user_id, project_id, updated_at DESC);
+
+CREATE TRIGGER trg_agent_threads_updated_at
+    BEFORE UPDATE ON agent_threads
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();

@@ -320,6 +320,56 @@ export type AzureSubscription = {
   tenantId?: string | null
 }
 
+/* ----------------------------------------------------- command detection */
+
+/**
+ * The four command fields detection can fill. Mirrors the `commands` block of
+ * `GET /projects/:p/services/:s/detect`; `null` means "nothing to run", which
+ * is a real answer (a Vite build has no start command) and not a failure.
+ */
+export type DetectedCommands = {
+  installCommand: string | null
+  buildCommand: string | null
+  startCommand: string | null
+  preDeployCommand: string | null
+}
+
+/**
+ * What the control plane read out of one repository directory.
+ *
+ * `ecosystem` is `null` exactly when `detected` is false — nothing recognisable
+ * was in that directory — and `warnings` then says what to do about it. Keep
+ * the string fields as plain strings: the rule tables live on the server
+ * (`modules/detect/rules.js`), so a newly supported framework must not need a
+ * union widened here.
+ */
+export type StackDetection = {
+  repository: string
+  branch: string
+  rootDirectory: string
+  detected: boolean
+  ecosystem: string | null
+  ecosystemLabel: string | null
+  /** The Render runtime slug, so the Render form can preselect it. */
+  runtime: string | null
+  packageManager: string | null
+  framework: string | null
+  frameworkLabel: string | null
+  /** The Vercel / Cloudflare Pages preset slug — '' for "none". */
+  frameworkPreset: string
+  /** Which half of the canvas this directory looks like it belongs to. */
+  serves: 'frontend' | 'backend' | null
+  commands: DetectedCommands
+  outputDirectory: string | null
+  /** The repository's own spelling, when one is present. */
+  dockerfile: string | null
+  confidence: 'high' | 'medium' | 'low'
+  /** What the detection was based on, in the order it was found. */
+  signals: string[]
+  warnings: string[]
+  files: string[]
+}
+
 /** service_config.links — one entry per database this service reads. */
 export type ServiceLinkMeta = {
   /** Absent on records written before url links existed — those are databases. */

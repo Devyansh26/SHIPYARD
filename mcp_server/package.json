@@ -5,11 +5,13 @@
   "type": "module",
   "main": "src/index.js",
   "bin": {
-    "shipyard-mcp": "./src/index.js"
+    "shipyard-mcp": "./src/index.js",
+    "shipyard-mcp-http": "./src/http.js"
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "start:http": "node src/http.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
