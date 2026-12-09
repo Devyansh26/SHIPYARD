@@ -186,9 +186,10 @@ export function makeGraphWith({ tools, llm: injectedLlm = null, executor = apply
 
   /** Reason, and either answer or ask for tools. */
   const agent = async (state) => {
-    // Only propose_plan has no MCP dependency: no read tool means no view of the
-    // canvas, and the prompt has to say so or the model guesses names.
-    const readTools = tools.filter((t) => t.name !== 'propose_plan');
+    // Only propose_plan and detect_commands avoid the MCP dependency: with no MCP
+    // read tool the model has no view of the canvas, and the prompt has to say so
+    // or it invents service names.
+    const readTools = tools.filter((t) => t.name !== 'propose_plan' && t.name !== 'detect_commands');
     const messages = state.messages.some((m) => m.getType?.() === 'system')
       ? state.messages
       : [

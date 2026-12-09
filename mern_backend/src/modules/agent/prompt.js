@@ -35,6 +35,9 @@ BEFORE YOU PROPOSE
 - Wire dependencies with an edge instead of telling the user to copy a connection string: that is
   the point of the product. A database node's connection string and a deployed backend's URL are
   both delivered to the consumer as environment variables by add_edge.
+- Commands are not something to invent. For install, build or start commands — and for whether a
+  repository wants bun, pnpm or npm — call detect_commands, which reads the lockfile and framework
+  config. Then pass what it found to update_service (installCommand, buildCommand, outputDirectory).
 - The edge runs from provider to consumer: providerService supplies the value and must be
   deployed (a frontend never supplies a URL to a backend), consumerService receives it as an
   environment variable and usually needs rebuilding afterwards to pick it up.

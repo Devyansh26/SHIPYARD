@@ -76,3 +76,107 @@ test('Azure endpoint shape decides the request style', () => {
   assert.equal(endpointShape('https://gateway.example.com/openai/v1'), 'v1');
   assert.equal(endpointShape(undefined), 'classic');
 });
+
+// ---------------------------------------------------------------------------
+// detect_commands — the canvas's Detect button, given to the agent.
+//
+// A live turn guessed `npm install` for a repository that ships bun.lock, and the
+// build died with ERESOLVE. Detection answers that question from the lockfile.
+// ---------------------------------------------------------------------------
+
+const { makeDetectCommandsTool } = await import('../tools.js');
+
+const SERVICES = [
+  { id: 'svc_6775', name: 'web-3', serviceType: 'frontend', repository: 'divy13ansh/BALD' },
+  { id: 'svc_5b3f', name: 'api', serviceType: 'backend', repository: 'divy13ansh/BALD' },
+];
+
+const DETECTION = {
+  ecosystem: 'node',
+  ecosystemLabel: 'Node.js',
+  packageManager: 'bun',
+  framework: 'vite',
+  serves: 'frontend',
+  commands: {
+    installCommand: 'bun install',
+    buildCommand: 'bun run build',
+    startCommand: 'bun run start',
+    preDeployCommand: null,
+  },
+  outputDirectory: 'dist',
+  confidence: 'high',
+  warnings: [],
+  signals: ['package.json', 'bun.lock'],
+};
+
+/** Stub the control API and collect what the tool asked for. */
+async function withApi(routes, run) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const parsed = new URL(url);
+    const key = `${init.method ?? 'GET'} ${parsed.pathname}${parsed.search}`;
+    calls.push(key);
+    const handler = routes[key] ?? routes[key.split('?')[0]];
+    if (!handler) return new Response(JSON.stringify({ error: { message: key } }), { status: 404 });
+    return new Response(JSON.stringify(handler), { status: 200 });
+  };
+  try { return await run(calls); } finally { globalThis.fetch = real; }
+}
+
+const project = 'prj_test';
+const listKey = `GET /api/v1/projects/${project}/services`;
+
+test('detect_commands resolves a service by name and returns the detection', async () => {
+  await withApi({
+    [listKey]: { services: SERVICES },
+    [`GET /api/v1/projects/${project}/services/svc_6775/detect`]: { detection: DETECTION },
+  }, async (calls) => {
+    const tool = makeDetectCommandsTool({ userId: 'usr_test', projectId: project });
+    const out = JSON.parse(await tool.invoke({ service: 'web-3' }));
+
+    assert.equal(out.packageManager, 'bun');
+    // Flattened so it can be handed straight to update_service.
+    assert.deepEqual(out.suggestedPatch, {
+      installCommand: 'bun install',
+      buildCommand: 'bun run build',
+      startCommand: 'bun run start',
+      outputDirectory: 'dist',
+      framework: 'vite',
+    });
+    assert.ok(calls.some((c) => c.includes('/svc_6775/detect')), 'detection was not requested');
+  });
+});
+
+test('detect_commands accepts an id and forwards a subdirectory', async () => {
+  await withApi({
+    [listKey]: { services: SERVICES },
+    [`GET /api/v1/projects/${project}/services/svc_5b3f/detect?rootDirectory=apps%2Fapi`]: { detection: DETECTION },
+  }, async () => {
+    const tool = makeDetectCommandsTool({ userId: 'usr_test', projectId: project });
+    const out = JSON.parse(await tool.invoke({ service: 'svc_5b3f', rootDirectory: 'apps/api' }));
+    assert.equal(out.ecosystem, 'node');
+  });
+});
+
+test('detect_commands names the services that do exist when the name is wrong', async () => {
+  await withApi({ [listKey]: { services: SERVICES } }, async () => {
+    const tool = makeDetectCommandsTool({ userId: 'usr_test', projectId: project });
+    const out = JSON.parse(await tool.invoke({ service: 'web-9' }));
+
+    assert.match(out.error, /web-9/);
+    assert.match(out.available, /web-3 \(svc_6775\)/);
+    assert.match(out.available, /api \(svc_5b3f\)/);
+  });
+});
+
+test('detect_commands reports a refused detection instead of throwing', async () => {
+  await withApi({
+    [listKey]: { services: SERVICES },
+    [`GET /api/v1/projects/${project}/services/svc_6775/detect`]: null,
+  }, async () => {
+    const tool = makeDetectCommandsTool({ userId: 'usr_test', projectId: project });
+    const out = JSON.parse(await tool.invoke({ service: 'web-3' }));
+    assert.ok(out.error, 'a failure must come back as data the model can read');
+  });
+});

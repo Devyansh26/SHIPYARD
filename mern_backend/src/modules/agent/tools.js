@@ -20,7 +20,7 @@ import jwt from 'jsonwebtoken';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { env } from '../../config/env.js';
-import { OP_KINDS } from './ops.js';
+import { OP_KINDS, resolveServiceRef, serviceIdOf, serviceNameOf } from './ops.js';
 import { agentLog } from './log.js';
 import { since } from './log.js';
 
@@ -148,13 +148,14 @@ export async function buildTools({ userId, projectId }) {
 
   const readTools = discovered.filter((t) => READ_TOOLS.has(bareToolName(t.name)));
   const proposePlan = makeProposePlanTool();
+  const detectCommands = makeDetectCommandsTool({ userId, projectId });
   const dropped = discovered.filter((t) => !READ_TOOLS.has(bareToolName(t.name))).map((t) => t.name);
 
   if (discovered.length > 0 && readTools.length === 0) {
     agentLog.warn('mcp.allowlist-empty', { discovered: discovered.length });
   }
   agentLog.info('tools.ready', {
-    total: readTools.length + 1,
+    total: readTools.length + 2,
     read: readTools.length,
     withheld: dropped.length,
     degraded: readTools.length === 0,
@@ -162,12 +163,92 @@ export async function buildTools({ userId, projectId }) {
   agentLog.debug('tools.detail', { read: readTools.map((t) => t.name), withheld: dropped });
 
   return {
-    tools: [...readTools, proposePlan],
+    // detect_commands is local rather than MCP: it is the canvas's own Detect
+    // button, reached by HTTP so the agent and the UI share one implementation.
+    tools: [...readTools, detectCommands, proposePlan],
     readToolNames: readTools.map((t) => t.name),
     droppedToolNames: dropped,
     dispose: async () => { await client.close?.(); },
     projectId,
   };
+}
+
+/**
+ * Work out a service's install / build / start commands from its repository.
+ *
+ * The canvas already answers this question behind a Detect button. Without the
+ * same tool the agent guesses `npm install`, and a repository that builds with
+ * bun then fails in ERESOLVE long after everyone stopped looking.
+ */
+export function makeDetectCommandsTool({ userId, projectId }) {
+  const token = mintMcpToken(userId);
+  const base = `http://127.0.0.1:${env.PORT}`;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  return tool(async ({ service, rootDirectory }) => {
+    const listRes = await fetch(`${base}/api/v1/projects/${projectId}/services`, { headers });
+    if (!listRes.ok) return JSON.stringify({ error: `could not list services (HTTP ${listRes.status})` });
+
+    const services = (await listRes.json()).services ?? [];
+    const target = resolveServiceRef(services, service);
+    if (!target) {
+      return JSON.stringify({
+        error: `no service named or id’d “${service}”`,
+        available: services.map((s) => `${serviceNameOf(s)} (${serviceIdOf(s)})`).join(', ') || 'none',
+      });
+    }
+
+    const query = rootDirectory ? `?rootDirectory=${encodeURIComponent(rootDirectory)}` : '';
+    const res = await fetch(
+      `${base}/api/v1/projects/${projectId}/services/${serviceIdOf(target)}/detect${query}`,
+      { headers },
+    );
+    const text = await res.text();
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try { message = JSON.parse(text)?.error?.message ?? message; } catch { /* keep the status */ }
+      agentLog.warn('detect.failed', { service: serviceNameOf(target), status: res.status });
+      return JSON.stringify({ error: message });
+    }
+
+    let detection = null;
+    try { detection = JSON.parse(text).detection ?? null; } catch { /* fall through */ }
+    if (!detection) return JSON.stringify({ error: 'detection returned no result' });
+
+    agentLog.debug('detect.commands', {
+      service: serviceNameOf(target),
+      ecosystem: detection.ecosystem ?? null,
+      confidence: detection.confidence ?? null,
+    });
+
+    // The detector reports `commands: { installCommand, buildCommand, … }`, while
+    // update_service takes those fields flat. Flattening it here means the model
+    // copies one object across instead of re-naming three keys, which is exactly
+    // where a helpful answer turns into a wrong PATCH.
+    const patch = {};
+    for (const key of ['installCommand', 'buildCommand', 'startCommand']) {
+      const value = detection.commands?.[key];
+      if (value) patch[key] = value;
+    }
+    for (const key of ['outputDirectory', 'framework']) {
+      const value = detection[key];
+      if (value) patch[key] = value;
+    }
+
+    return JSON.stringify({ ...detection, suggestedPatch: patch });
+  }, {
+    name: 'detect_commands',
+    description:
+      'Work out the install, build and start commands for one service by reading its repository. '
+      + 'Read-only: it writes nothing. Use it instead of guessing, because it reads the lockfile and '
+      + 'framework config and so knows whether this repository wants bun, pnpm, yarn or npm. '
+      + 'Pass rootDirectory to inspect a subdirectory of a monorepo.',
+    schema: z.object({
+      service: z.string().min(1).max(64).describe('Service name or id, from list_services.'),
+      rootDirectory: z.string().max(255).optional()
+        .describe('Subdirectory to inspect, e.g. apps/web. Defaults to the service\'s stored root directory.'),
+    }),
+  });
 }
 
 /**
