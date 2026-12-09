@@ -64,7 +64,7 @@ export async function assumeAwsRole(credentials, { sessionName = 'shipyard-contr
       accessKeyId: c.AccessKeyId,
       secretAccessKey: c.SecretAccessKey,
       sessionToken: c.SessionToken,
-      expiration: c.Expiration?.toISOString() ?? null,
+      ...(c.Expiration ? { expiration: new Date(c.Expiration) } : {}),
     };
   } finally {
     sts.destroy();
@@ -75,7 +75,7 @@ export async function assumeAwsRole(credentials, { sessionName = 'shipyard-contr
 export function createAwsCredentialsProvider(credentials, options = {}) {
   let cached = null;
   const provider = async () => {
-    if (cached?.expiration && Date.parse(cached.expiration) > Date.now() + 60_000) return cached;
+    if (cached?.expiration instanceof Date && cached.expiration.getTime() > Date.now() + 60_000) return cached;
     cached = await assumeAwsRole(credentials, options);
     return cached;
   };

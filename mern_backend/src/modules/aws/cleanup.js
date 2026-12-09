@@ -355,6 +355,7 @@ export async function runPendingAwsCleanup() {
     )
     UPDATE services s SET service_config=jsonb_set(COALESCE(s.service_config,'{}'::jsonb),'{aws,cleanup}',
       COALESCE(s.service_config->'aws'->'cleanup','{}'::jsonb) || jsonb_build_object('status','running','startedAt',NOW(),'leaseUntil',NOW()+INTERVAL '4 hours'),true)
+    FROM candidate c
     WHERE s.service_id=c.service_id
     RETURNING s.service_id,s.project_id,s.provider_connection_id,s.service_config,c.user_id`);
   if (!rows.length) return false;
