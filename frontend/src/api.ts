@@ -85,14 +85,6 @@ export const api = {
       body: JSON.stringify({ subscriptionId }),
     }),
   disconnectAzure: () => req('/api/v1/connections/azure', { method: 'DELETE' }),
-  awsConnection: () => req('/api/v1/connections/aws'),
-  setupAwsConnection: (data: { accessKeyId: string; secretAccessKey: string; region: string; sessionToken?: string }) =>
-    req('/api/v1/connections/aws/setup', { method: 'POST', body: JSON.stringify(data) }),
-  connectAws: (data: { accessKeyId: string; secretAccessKey: string; region: string; sessionToken?: string; challenge: string; roleArn: string }) =>
-    req('/api/v1/connections/aws', { method: 'POST', body: JSON.stringify(data) }),
-  disconnectAws: () => req('/api/v1/connections/aws', { method: 'DELETE' }),
-  connectAmplifyGithub: (token: string) => req('/api/v1/connections/aws/amplify/github', { method: 'POST', body: JSON.stringify({ token }) }),
-  disconnectAmplifyGithub: () => req('/api/v1/connections/aws/amplify/github', { method: 'DELETE' }),
 
   // --- deploy targets -------------------------------------------------------
   // The target menu, served from the registry in providers/index.js. Fetched

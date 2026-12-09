@@ -4,7 +4,6 @@ import { requireAuth } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { createProject, listProjects, getProject, updateProject, deleteProject } from './repository.js';
-import { requestAwsProjectCleanup } from '../aws/cleanup.js';
 
 // projects.github_url is NOT NULL and (user_id, project_name) is UNIQUE.
 // snake_case aliases are accepted because the DB and older clients use them.
@@ -46,8 +45,6 @@ router.patch('/:projectId', validate(patchSchema), asyncHandler(async (req, res)
 }));
 
 router.delete('/:projectId', asyncHandler(async (req, res) => {
-  const cleanupPending = await requestAwsProjectCleanup(req.userId, req.params.projectId);
-  if (cleanupPending > 0) return res.status(202).json({ cleanupPending: true, servicesQueued: cleanupPending });
   await deleteProject(req.userId, req.params.projectId);
   res.status(204).send();
 }));

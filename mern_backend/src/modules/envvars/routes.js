@@ -10,7 +10,6 @@ import {
   deleteEnvVar, revealEnvVar, assertOwnedService,
 } from './repository.js';
 import { removeProviderEnv } from '../deployments/service.js';
-import { assertNoAwsCleanupPending } from '../aws/cleanup.js';
 
 const keyField = z.string().min(1).max(255).regex(
   KEY_RE,
@@ -48,7 +47,6 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 router.post('/', validate(createSchema), asyncHandler(async (req, res) => {
-  await assertNoAwsCleanupPending(req.params.serviceId);
   const variable = await createEnvVar(
     req.userId, req.params.projectId, req.params.serviceId, req.body,
   );
@@ -59,7 +57,6 @@ router.post('/', validate(createSchema), asyncHandler(async (req, res) => {
 // the existing rows rather than failing on the unique constraint.
 router.post('/import', validate(importSchema), asyncHandler(async (req, res) => {
   const { projectId, serviceId } = req.params;
-  await assertNoAwsCleanupPending(serviceId);
   await assertOwnedService(req.userId, projectId, serviceId);
   const { vars, skipped } = parseDotenv(req.body.content);
   if (vars.length === 0) {
@@ -109,7 +106,6 @@ router.get('/:varId/reveal', revealLimiter, asyncHandler(async (req, res) => {
 }));
 
 router.patch('/:varId', validate(patchSchema), asyncHandler(async (req, res) => {
-  await assertNoAwsCleanupPending(req.params.serviceId);
   const variable = await updateEnvVar(
     req.userId, req.params.projectId, req.params.serviceId, req.params.varId, req.body,
   );
@@ -118,7 +114,6 @@ router.patch('/:varId', validate(patchSchema), asyncHandler(async (req, res) => 
 
 router.delete('/:varId', asyncHandler(async (req, res) => {
   const { projectId, serviceId, varId } = req.params;
-  await assertNoAwsCleanupPending(serviceId);
   const removed = await deleteEnvVar(req.userId, projectId, serviceId, varId);
   // Best-effort: also drop it from the provider so the next deploy does not
   // resurrect a variable the user just deleted. A provider failure here must

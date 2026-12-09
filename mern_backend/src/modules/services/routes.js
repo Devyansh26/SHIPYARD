@@ -10,7 +10,6 @@ import { consumersOfProvider, kindForProviderType } from '../links/service.js';
 import {
   isAllowedTarget, allowedTargetsForServiceType, providerChoiceOf,
 } from '../providers/index.js';
-import { requestAwsServiceCleanup, hasAwsResources } from '../aws/cleanup.js';
 
 /**
  * Rejects a per-service provider choice the service type does not allow.
@@ -161,10 +160,6 @@ router.delete('/:serviceId', asyncHandler(async (req, res) => {
   // Read the service BEFORE deleting: once the row is gone (and its deployments
   // with it, via ON DELETE CASCADE) we can no longer find the container ids.
   const service = await getService(req.userId, projectId, serviceId);
-  if (hasAwsResources(service.serviceConfig)) {
-    const pending = await requestAwsServiceCleanup(req.userId, projectId, serviceId);
-    if (pending) return res.status(202).json({ cleanupPending: true, serviceId, cleanup: service.serviceConfig?.aws?.cleanup?.status ?? 'pending' });
-  }
   const teardown = await teardownServiceContainers(req.userId, serviceId, {
     projectId,
     serviceType: service.serviceType,
