@@ -20,7 +20,7 @@ process.env.TOKEN_ENCRYPTION_KEY ??= '0123456789abcdef0123456789abcdef0123456789
 
 const { ChatOpenAI } = await import('@langchain/openai')
 const { endpointShape } = await import('../graph.js')
-const { describeAgentError, looksLikeResourceKey } = await import('../errors.js')
+const { describeAgentError, describeKeyShape, looksLikeResourceKey } = await import('../errors.js')
 
 const tools = [{ name: 'noop', description: 'x', schema: { type: 'object', properties: {} } }]
 
@@ -94,4 +94,53 @@ test('a 32-hex key is recognised as a resource key, anything else is flagged', (
 test('endpoint shape still routes the two Azure surfaces correctly', () => {
   assert.equal(endpointShape('https://x.openai.azure.com'), 'classic')
   assert.equal(endpointShape('https://x.openai.azure.com/openai/v1'), 'v1')
+})
+
+/* ------------------------------------------------------------- temperature */
+
+// A reasoning deployment answers
+//   400 Unsupported parameter: 'temperature' is not supported with this model.
+// `temperature: 0` used to be hardcoded in all three client paths in
+// `modelFor`, so the agent could not talk to one at all. The fix is to leave the
+// field off the constructor entirely, which works only because the client
+// forwards `undefined` and JSON.stringify drops it. These tests pin that
+// behaviour: if a client version starts defaulting it, they fail here rather
+// than as a 400 at the first real turn.
+
+test('omitting temperature keeps it off the chat/completions body', async () => {
+  const seen = await capture({ temperature: undefined })
+  assert.equal('temperature' in seen.body, false, 'temperature must not be sent at all')
+  assert.equal(seen.body.tools.length, 1, 'tools must still be sent')
+})
+
+test('omitting temperature keeps it off the /responses body too', async () => {
+  // The branch that matters for an AI Foundry reasoning deployment.
+  const seen = await capture({ temperature: undefined, useResponsesApi: true })
+  assert.match(seen.url, /\/responses$/)
+  assert.equal('temperature' in seen.body, false)
+})
+
+test('an explicit temperature still reaches the body, so the opt-in works', async () => {
+  // AZURE_OPENAI_TEMPERATURE exists for deployments that accept it.
+  const seen = await capture({ temperature: 0 })
+  assert.equal(seen.body.temperature, 0)
+})
+
+/* --------------------------------------------------------------- key shape */
+
+test('describeKeyShape names the shape instead of judging it', () => {
+  assert.equal(describeKeyShape('0123456789abcdef0123456789abcdef'), 'resource-key')
+  // An 84-char AI Foundry key: valid, and previously logged as "unexpected",
+  // which sent the reader after the credential when the fault was elsewhere.
+  assert.equal(describeKeyShape('A'.repeat(60) + '-_123456789abcdefghij1234'), 'foundry-key')
+  assert.equal(describeKeyShape('short'), 'unexpected')
+  assert.equal(describeKeyShape(''), 'none')
+  assert.equal(describeKeyShape(undefined), 'none')
+})
+
+test('looksLikeResourceKey stays narrow, so the 401 hint keeps working', () => {
+  // This one must NOT be widened: describeAgentError uses it to say "not 32 hex"
+  // on a 401, which is how a wrong long key was caught on a classic endpoint.
+  assert.equal(looksLikeResourceKey('A'.repeat(84)), false)
+  assert.equal(looksLikeResourceKey('0123456789abcdef0123456789abcdef'), true)
 })

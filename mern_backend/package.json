@@ -10,6 +10,7 @@
     "dev:once": "node src/server.js",
     "start": "node src/server.js",
     "check:azure": "node scripts/probe-azure-auth.mjs",
+    "db:apply": "node scripts/apply-sql.mjs",
     "test": "node --test \"src/**/__tests__/*.test.js\""
   },
   "dependencies": {

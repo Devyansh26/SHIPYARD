@@ -23,7 +23,7 @@ import { buildTools } from './tools.js';
 import { applyOps, describeOps, opsNeedAttention, orderOps, validateOps } from './ops.js';
 import { systemPrompt } from './prompt.js';
 import { agentLog, logFailure, since } from './log.js';
-import { describeAgentError, fingerprint, looksLikeResourceKey } from './errors.js';
+import { describeAgentError, describeKeyShape, fingerprint, looksLikeResourceKey } from './errors.js';
 
 const AgentState = Annotation.Root({
   // Standard LangGraph chat state; the reducer appends rather than replaces.
@@ -91,6 +91,24 @@ function modelFor(tools) {
   const chatEffort = effortValue ? { modelKwargs: { reasoning_effort: effortValue } } : {};
   const responsesEffort = effortValue ? { modelKwargs: { reasoning: { effort: effortValue } } } : {};
 
+  // `temperature` is NOT sent unless asked for.
+  //
+  // Reasoning deployments reject it outright:
+  //   400 Unsupported parameter: 'temperature' is not supported with this model.
+  //
+  // It used to be hardcoded to 0 here for determinism, which is right for a
+  // gpt-4o-style deployment and fatal for a reasoning one. Leaving the field off
+  // the constructor is what suppresses it: both client paths pass
+  // `temperature: this.temperature` straight through, the class field has no
+  // default, and `JSON.stringify` drops an undefined value — so the key never
+  // reaches the wire. (Verified by intercepting the request on both the
+  // /chat/completions and /responses paths.)
+  //
+  // Set AZURE_OPENAI_TEMPERATURE to put it back on a deployment that supports it.
+  const temperature = env.AZURE_OPENAI_TEMPERATURE === undefined
+    ? {}
+    : { temperature: env.AZURE_OPENAI_TEMPERATURE };
+
   // The Responses API lives on the v1 surface, so it is reachable even when the
   // configured endpoint is the classic resource URL — derive the base URL rather
   // than requiring the operator to change AZURE_OPENAI_ENDPOINT.
@@ -107,8 +125,9 @@ function modelFor(tools) {
       baseURL: v1Base,
       model: env.AZURE_OPENAI_DEPLOYMENT,
       keyFingerprint: fingerprint(key),
-      keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+      keyShape: describeKeyShape(key),
       reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+      temperature: env.AZURE_OPENAI_TEMPERATURE ?? '(not sent)',
     });
     return new ChatOpenAI({
       model: env.AZURE_OPENAI_DEPLOYMENT,
@@ -117,7 +136,7 @@ function modelFor(tools) {
         baseURL: v1Base,
         ...(key ? { defaultHeaders: { 'api-key': key } } : {}),
       },
-      temperature: 0,
+      ...temperature,
       useResponsesApi: true,
       ...responsesEffort,
     }).bindTools(tools);
@@ -132,8 +151,9 @@ function modelFor(tools) {
       endpoint,
       model: env.AZURE_OPENAI_DEPLOYMENT,
       keyFingerprint: fingerprint(key),
-      keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+      keyShape: describeKeyShape(key),
       reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+      temperature: env.AZURE_OPENAI_TEMPERATURE ?? '(not sent)',
       api: env.AZURE_OPENAI_USE_RESPONSES_API === 'true' ? 'responses' : 'chat',
     });
     return new ChatOpenAI({
@@ -143,7 +163,7 @@ function modelFor(tools) {
         baseURL: endpoint,
         ...(key ? { defaultHeaders: { 'api-key': key } } : {}),
       },
-      temperature: 0,
+      ...temperature,
       ...chatEffort,
     }).bindTools(tools);
   }
@@ -154,8 +174,9 @@ function modelFor(tools) {
     deployment: env.AZURE_OPENAI_DEPLOYMENT,
     apiVersion: env.AZURE_OPENAI_API_VERSION,
     keyFingerprint: fingerprint(key),
-    keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+    keyShape: describeKeyShape(key),
     reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+    temperature: env.AZURE_OPENAI_TEMPERATURE ?? '(not sent)',
     api: 'chat',
   });
   return new AzureChatOpenAI({
@@ -170,7 +191,7 @@ function modelFor(tools) {
     ...(key
       ? { azureOpenAIApiKey: key }
       : { azureADTokenProvider: async () => env.AZURE_OPENAI_AD_TOKEN ?? '' }),
-    temperature: 0,
+    ...temperature,
   }).bindTools(tools);
 }
 
@@ -180,7 +201,9 @@ function modelFor(tools) {
  * them. That seam is what lets the approval path be tested without a model key,
  * an MCP server or a database.
  */
-export function makeGraphWith({ tools, llm: injectedLlm = null, executor = applyOps }) {
+export function makeGraphWith({
+  tools, llm: injectedLlm = null, executor = applyOps, onProjectCreated = null,
+}) {
   const llm = injectedLlm ?? modelFor(tools);
   const toolNode = new ToolNode(tools);
 
@@ -256,10 +279,24 @@ export function makeGraphWith({ tools, llm: injectedLlm = null, executor = apply
   /** The only node that changes anything. Runs once, after approval. */
   const apply = async (state, config) => {
     const startedApply = Date.now();
+    // A global thread has no project until a plan creates one. Capturing it here
+    // does two things: the thread row gets bound (via the callback, so the next
+    // turn is scoped without the user repeating themselves), and graph state is
+    // updated so the ops *after* create_project in this same plan — and every
+    // later turn — target it.
+    let createdProjectId = null;
     const results = await executor({
       ops: state.plan.ops,
-      projectId: state.projectId,
+      projectId: state.projectId ?? null,
       userId: config.configurable?.userId,
+      onProjectCreated: async (id) => {
+        createdProjectId = id;
+        // Best-effort: the project exists either way, and failing the apply over
+        // a bookkeeping UPDATE would be worse than an unbound thread.
+        try { await onProjectCreated?.(id); } catch (err) {
+          agentLog.warn('thread.bind-failed', { project: id, error: String(err?.message ?? err).slice(0, 120) });
+        }
+      },
     });
     const ok = results.filter((r) => r.ok).length;
     const failed = results.filter((r) => !r.ok);
@@ -268,6 +305,7 @@ export function makeGraphWith({ tools, llm: injectedLlm = null, executor = apply
     return {
       results,
       plan: null,
+      ...(createdProjectId ? { projectId: createdProjectId } : {}),
       messages: [new SystemMessage(
         `Applied ${ok} of ${results.length} approved operations:\n`
         + results.map((r) => `${r.ok ? 'OK' : 'FAILED'} — ${r.detail}`).join('\n')
@@ -323,7 +361,7 @@ export function makeGraphWith({ tools, llm: injectedLlm = null, executor = apply
  * The MCP toolset is built per turn, because it is scoped to one user's token —
  * sharing it across users would be a privilege bug, not an optimisation.
  */
-export async function* runTurn({ threadId, userId, projectId, input }) {
+export async function* runTurn({ threadId, userId, projectId, input, onProjectCreated = null }) {
   // Declared outside the try so a failure during tool discovery is still described
   // in one place rather than escaping as a bare stack trace.
   const started = Date.now();
@@ -333,12 +371,20 @@ export async function* runTurn({ threadId, userId, projectId, input }) {
   try {
     const built = await buildTools({ userId, projectId });
     dispose = built.dispose;
-    const graph = makeGraphWith({ tools: built.tools }).compile({ checkpointer: await getSaver() });
+    // `onProjectCreated` is closed over by the graph rather than passed through
+    // `configurable`: everything in configurable ends up alongside the
+    // checkpoint, and a function has no business being serialized with it.
+    const graph = makeGraphWith({ tools: built.tools, onProjectCreated })
+      .compile({ checkpointer: await getSaver() });
     // A fresh turn must carry projectId INTO state, or `apply` would execute the
     // approved ops against an undefined project. A resume replays from the
     // checkpoint, where projectId is already stored, and must not be merged into
     // the Command.
-    const startInput = input instanceof Command ? input : { ...input, projectId };
+    //
+    // `projectId` may be null — that is the global agent before it has created
+    // or been told a project. `applyOps` pre-flights for that case rather than
+    // letting it reach a URL.
+    const startInput = input instanceof Command ? input : { ...input, projectId: projectId ?? null };
     agentLog.info('turn.start', {
       thread: threadId,
       project: projectId,
@@ -394,6 +440,58 @@ export async function* runTurn({ threadId, userId, projectId, input }) {
 }
 
 /** Resume a paused thread with the user's decision. */
-export async function* resumeTurn({ threadId, userId, projectId, decision }) {
-  yield* runTurn({ threadId, userId, projectId, input: new Command({ resume: decision }) });
+export async function* resumeTurn({ threadId, userId, projectId, decision, onProjectCreated = null }) {
+  // `onProjectCreated` matters more here than in runTurn: the `apply` node only
+  // runs on a resume, so this is the turn in which create_project actually
+  // executes. Dropping the callback here would leave a global thread unbound
+  // from the project it just made.
+  yield* runTurn({
+    threadId, userId, projectId, onProjectCreated, input: new Command({ resume: decision }),
+  });
+}
+
+/**
+ * The stored conversation for one thread, for rendering history.
+ *
+ * Read from the checkpointer rather than from a messages table on purpose:
+ * LangGraph already owns conversation state (see the note in `schema.sql` §13),
+ * and a second copy would be a second source of truth for what the agent said.
+ *
+ * System messages are dropped. The graph writes operator instructions as system
+ * messages ("Summarise this for the user in one short paragraph"), and showing
+ * them would read as if the model had said them — the same filter `stream.js`
+ * applies to the live stream.
+ *
+ * A thread paused at an approval returns `pending`, so reopening it shows the
+ * approval card again instead of a conversation that stops mid-sentence.
+ */
+export async function getThreadState(threadId) {
+  const saver = await getSaver();
+  const graph = makeGraphWith({ tools: [], llm: { invoke: async () => new AIMessage('') } })
+    .compile({ checkpointer: saver });
+  const snapshot = await graph.getState({ configurable: { thread_id: threadId } });
+
+  const messages = (snapshot?.values?.messages ?? [])
+    .map((m) => {
+      const type = m.getType?.() ?? m._getType?.();
+      if (type !== 'human' && type !== 'ai') return null;
+      // An AI message that only carries tool calls has no text to show.
+      const text = typeof m.content === 'string'
+        ? m.content
+        : (Array.isArray(m.content)
+          ? m.content.map((b) => (b?.type === 'text' ? b.text ?? '' : '')).join('')
+          : '');
+      if (!text.trim()) return null;
+      return { role: type === 'human' ? 'you' : 'agent', text };
+    })
+    .filter(Boolean);
+
+  // An interrupt lives on the pending task, not in values.
+  const interrupt = snapshot?.tasks?.flatMap((t) => t.interrupts ?? [])?.[0] ?? null;
+
+  return {
+    messages,
+    projectId: snapshot?.values?.projectId ?? null,
+    pending: interrupt?.value ?? null,
+  };
 }

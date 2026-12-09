@@ -282,6 +282,45 @@ export type AzureSubscription = {
   tenantId?: string | null
 }
 
+/* ------------------------------------------------------------------ agent */
+
+/**
+ * One conversation, as the sidebar lists it.
+ *
+ * `projectId` is null for a **global** thread — one started at `/agent` that has
+ * not created or been pointed at a project yet. That is a normal state, not a
+ * broken row: a question answered from read tools never needs a project.
+ */
+export type AgentThread = {
+  threadId: string
+  projectId: string | null
+  /** Null for a global thread; the sidebar shows "No project". */
+  projectName: string | null
+  /** Taken from the first message, so the list reads as a list of questions. */
+  title: string | null
+  updatedAt: string | null
+}
+
+/** The transcript as the server reconstructs it from the LangGraph checkpoint. */
+export type AgentThreadState = {
+  threadId: string
+  projectId: string | null
+  title: string | null
+  messages: { role: 'you' | 'agent'; text: string }[]
+  /**
+   * The plan this thread is paused on, if any. Reopening a thread that was left
+   * mid-approval has to show the card again — otherwise the conversation ends
+   * on a proposal with no way to accept it.
+   */
+  pending: {
+    type?: string
+    summary: string
+    lines: string[]
+    ops: unknown[]
+    needsAttention: boolean
+  } | null
+}
+
 /* ----------------------------------------------------- command detection */
 
 /**

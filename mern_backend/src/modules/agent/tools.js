@@ -20,7 +20,9 @@ import jwt from 'jsonwebtoken';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { env } from '../../config/env.js';
-import { OP_KINDS, resolveServiceRef, serviceIdOf, serviceNameOf } from './ops.js';
+import {
+  OP_KINDS, projectIdOf, projectNameOf, resolveServiceRef, serviceIdOf, serviceNameOf,
+} from './ops.js';
 import { agentLog } from './log.js';
 import { since } from './log.js';
 
@@ -179,14 +181,46 @@ export async function buildTools({ userId, projectId }) {
  * The canvas already answers this question behind a Detect button. Without the
  * same tool the agent guesses `npm install`, and a repository that builds with
  * bun then fails in ERESOLVE long after everyone stopped looking.
+ *
+ * `projectId` is the thread's project and may be null (the global agent). In
+ * that case the `project` argument is required, and is resolved by name or id
+ * against the user's own projects — the same precedence `applyOps` uses, so a
+ * detection and the update_service op that follows it cannot disagree about
+ * which project they meant.
  */
 export function makeDetectCommandsTool({ userId, projectId }) {
   const token = mintMcpToken(userId);
   const base = `http://127.0.0.1:${env.PORT}`;
   const headers = { Authorization: `Bearer ${token}` };
 
-  return tool(async ({ service, rootDirectory }) => {
-    const listRes = await fetch(`${base}/api/v1/projects/${projectId}/services`, { headers });
+  return tool(async ({ service, rootDirectory, project }) => {
+    let pid = projectId ?? null;
+
+    if (project) {
+      const listRes = await fetch(`${base}/api/v1/projects`, { headers });
+      if (!listRes.ok) return JSON.stringify({ error: `could not list projects (HTTP ${listRes.status})` });
+      const projects = (await listRes.json()).projects ?? [];
+      const hit = projects.find((p) => projectIdOf(p) === project)
+        ?? projects.find((p) => projectNameOf(p) === project);
+      if (!hit) {
+        return JSON.stringify({
+          error: `no project named or id’d “${project}”`,
+          available: projects.map((p) => `${projectNameOf(p)} (${projectIdOf(p)})`).join(', ') || 'none',
+        });
+      }
+      pid = projectIdOf(hit);
+    }
+
+    if (!pid) {
+      // Reported as data rather than thrown: the model can fix this by passing
+      // `project`, and a thrown error would end the turn instead.
+      return JSON.stringify({
+        error: 'this conversation is not inside a project — pass "project" (a project name or id) '
+          + 'so I know which one to read. Call list_projects if you do not know it.',
+      });
+    }
+
+    const listRes = await fetch(`${base}/api/v1/projects/${pid}/services`, { headers });
     if (!listRes.ok) return JSON.stringify({ error: `could not list services (HTTP ${listRes.status})` });
 
     const services = (await listRes.json()).services ?? [];
@@ -200,7 +234,7 @@ export function makeDetectCommandsTool({ userId, projectId }) {
 
     const query = rootDirectory ? `?rootDirectory=${encodeURIComponent(rootDirectory)}` : '';
     const res = await fetch(
-      `${base}/api/v1/projects/${projectId}/services/${serviceIdOf(target)}/detect${query}`,
+      `${base}/api/v1/projects/${pid}/services/${serviceIdOf(target)}/detect${query}`,
       { headers },
     );
     const text = await res.text();
@@ -242,11 +276,14 @@ export function makeDetectCommandsTool({ userId, projectId }) {
       'Work out the install, build and start commands for one service by reading its repository. '
       + 'Read-only: it writes nothing. Use it instead of guessing, because it reads the lockfile and '
       + 'framework config and so knows whether this repository wants bun, pnpm, yarn or npm. '
-      + 'Pass rootDirectory to inspect a subdirectory of a monorepo.',
+      + 'Pass rootDirectory to inspect a subdirectory of a monorepo. '
+      + 'Pass project when this conversation is not already inside one.',
     schema: z.object({
       service: z.string().min(1).max(64).describe('Service name or id, from list_services.'),
       rootDirectory: z.string().max(255).optional()
         .describe('Subdirectory to inspect, e.g. apps/web. Defaults to the service\'s stored root directory.'),
+      project: z.string().max(64).optional()
+        .describe('Project name or id. Required when the conversation is not scoped to a project.'),
     }),
   });
 }
@@ -276,6 +313,8 @@ export function makeProposePlanTool() {
         }).passthrough()).min(1).max(24)
           .describe(
             'The operations. Give the exact field names for each op:\n'
+            + '- create_project {op, name, githubUrl} — only when the repository has no project '
+            + 'yet. Put it FIRST; every later op in the plan then applies to the project it makes.\n'
             + '- add_node {op, name, serviceType: "frontend"|"backend"|"database"|"resource", '
             + 'repository?, branch?, rootDirectory?, target? (provider id, e.g. vercel/render/cloudflare/azure), preset?}\n'
             + '- update_service {op, service: <name or id>, patch: {buildCommand?, startCommand?, rootDirectory?, branch?, deployTarget?, installCommand?, outputDirectory?, framework?}}\n'
@@ -284,8 +323,11 @@ export function makeProposePlanTool() {
             + '- add_edge {op, providerService: <the service that SUPPLIES the url or secret>, '
             + 'consumerService: <the service that RECEIVES it as an environment variable>, varName?} '
             + '— for "wire the frontend to the api", the api is the provider and the frontend is the consumer.\n'
-            + 'Applied in dependency order (create, configure, deploy, then link), so a plan may deploy a '
-            + 'provider before linking to it.',
+            + 'Applied in dependency order (create project, create nodes, configure, deploy, then '
+            + 'link), so a plan may deploy a provider before linking to it.\n'
+            + 'Every op except create_project also accepts an optional {project: <name or id>}. It is '
+            + 'REQUIRED when this conversation is not inside a project and the plan does not create '
+            + 'one — such a plan is rejected before anything is applied.',
           ),
       }),
     },

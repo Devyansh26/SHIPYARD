@@ -19,7 +19,7 @@ The difference is worth knowing before you read either.
 
 | Generation | Files | State |
 |---|---|---|
-| **Current** | `README.md` (root), `API.md`, `00-index.md` (this file), `02-database-schema.md`, `06-command-detection.md`, `runbook.md`, per-module READMEs | Describes the code as it runs today |
+| **Current** | `README.md` (root), `API.md`, `00-index.md` (this file), `02-database-schema.md`, `06-command-detection.md`, `07-global-agent.md`, `runbook.md`, per-module READMEs | Describes the code as it runs today |
 | **Design target** | `01-architecture.md`, `03-control-api.md`, `04-container-management-service.md`, `05-container-deployer-service.md`, `api-docs/` | An earlier plan: MongoDB, Mongoose, TypeScript, a `packages/` monorepo |
 
 The design-target documents are kept because the reasoning still holds — the
@@ -142,6 +142,7 @@ docs/
 ├── 04-container-management-service.md   ← design target: Docker SDK engine, sandboxing, stats
 ├── 05-container-deployer-service.md     ← design target: Redis consumer, deploy state machine
 ├── 06-command-detection.md              ← current: detecting install/build/start commands from a repo
+├── 07-global-agent.md                   ← current: the /agent chat, create_project, and the approval gate
 ├── runbook.md                           ← current: what to check when something misbehaves
 ├── reference_raw.md                     ← research notes, not maintained
 ├── hld_and_schema_excali.png            ← sketched high-level design (image)
@@ -162,6 +163,7 @@ docs/
 | [API.md](../API.md) | Every endpoint that exists today, external APIs consumed, auth model, known gaps |
 | [02-database-schema.md](02-database-schema.md) | Every table, generated from `schema.sql`, with constraints and state machines |
 | [06-command-detection.md](06-command-detection.md) | The *Confirm & detect commands* button: `GET …/detect`, the rule tables, and how a detection maps onto each provider's form fields |
+| [07-global-agent.md](07-global-agent.md) | The global agent at `/agent`: nullable thread projects, the `create_project` op, the pre-flight that stops a half-applied plan, and why the model cannot deploy on its own |
 | [runbook.md](runbook.md) | Symptoms and checks: stale processes, unapplied DDL, secret mismatches |
 | [01-architecture.md](01-architecture.md) | Design target: service responsibilities, data flow, architecture decision records |
 | [03-control-api.md](03-control-api.md) | Design target: Control API internals and module layout |
