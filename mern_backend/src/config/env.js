@@ -72,6 +72,11 @@ const envSchema = z.object({
   // "Function tools with reasoning_effort are not supported". Setting this to
   // 'none' overrides that and is the fix in that case.
   AZURE_OPENAI_REASONING_EFFORT: z.enum(['none', 'minimal', 'low', 'medium', 'high']).optional(),
+  // Left UNSET, no `temperature` is sent at all — which is what a reasoning
+  // deployment requires: it answers
+  //   400 Unsupported parameter: 'temperature' is not supported with this model.
+  // Set it (0 for a deterministic agent) only on a deployment that accepts it.
+  AZURE_OPENAI_TEMPERATURE: z.coerce.number().min(0).max(2).optional(),
   // 'true' switches the client to /v1/responses instead of /v1/chat/completions.
   // Needed for endpoints that only support tools on the Responses API.
   AZURE_OPENAI_USE_RESPONSES_API: z.enum(['true', 'false']).optional(),

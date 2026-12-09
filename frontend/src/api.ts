@@ -1,5 +1,5 @@
 import { CREDENTIALS, backendUrl } from './lib/backend';
-import type { StackDetection } from './lib/types';
+import type { AgentThread, AgentThreadState, StackDetection } from './lib/types';
 
 // `credentials: 'include'` is what sends the session cookie cross-origin. It
 // was already here for the same-origin case; it is load-bearing once the API
@@ -38,8 +38,29 @@ export const api = {
   services: (pid: string) => req(`/api/v1/projects/${pid}/services`),
   // Agent harness: a thread is the unit LangGraph checkpoints, and it is
   // created lazily on the first message.
-  agentThread: (projectId: string) =>
-    req('/api/v1/agent/threads', { method: 'POST', body: JSON.stringify({ projectId }) }) as Promise<{ threadId: string }>,
+  //
+  // `projectId` is OPTIONAL, and omitting it is what makes a thread global: the
+  // agent at /agent starts outside any project and can create one, while the
+  // canvas dock always passes the project it is docked to.
+  agentThread: (projectId?: string) =>
+    req('/api/v1/agent/threads', {
+      method: 'POST',
+      body: JSON.stringify(projectId ? { projectId } : {}),
+    }) as Promise<{ threadId: string; projectId: string | null }>,
+  // Every thread this user owns, newest first. Pass a projectId to narrow it to
+  // one project's conversations (what the canvas would want); omit it for the
+  // global sidebar.
+  agentThreads: (projectId?: string) =>
+    req(`/api/v1/agent/threads${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`) as
+      Promise<{ threads: AgentThread[] }>,
+  // The stored conversation, read back out of the LangGraph checkpointer — there
+  // is no messages table, so this is the only way to render history. `pending`
+  // is non-null when the thread is paused awaiting approval, which is what lets
+  // reopening it show the approval card again.
+  agentMessages: (threadId: string) =>
+    req(`/api/v1/agent/threads/${threadId}/messages`) as Promise<AgentThreadState>,
+  deleteAgentThread: (threadId: string) =>
+    req(`/api/v1/agent/threads/${threadId}`, { method: 'DELETE' }),
   createService: (pid: string, data: unknown) => req(`/api/v1/projects/${pid}/services`, { method: 'POST', body: JSON.stringify(data) }),
   updateService: (pid: string, sid: string, data: unknown) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteService: (pid: string, sid: string) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'DELETE' }),

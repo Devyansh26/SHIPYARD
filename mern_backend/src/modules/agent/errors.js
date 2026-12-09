@@ -16,9 +16,36 @@ export function fingerprint(value) {
   return createHash('sha256').update(String(value)).digest('hex').slice(0, 8)
 }
 
-/** Is this the 32-hex shape of an Azure OpenAI resource key? */
+/**
+ * Is this the 32-hex shape of a classic Azure OpenAI resource key?
+ *
+ * Deliberately narrow, and it stays narrow: `describeAgentError` uses it to tell
+ * a 401 "your key is not 32 hex" — which is how a wrong 83-character key was
+ * caught against an `*.openai.azure.com` endpoint. Widening it would retire that
+ * diagnostic. Use `describeKeyShape` for the log label instead.
+ */
 export function looksLikeResourceKey(key) {
   return /^[0-9a-f]{32}$/i.test(String(key ?? '').trim())
+}
+
+/**
+ * The key's shape, for the boot log only — never a verdict.
+ *
+ * Two shapes are in circulation and both are valid, on different endpoints:
+ *   - `resource-key` — 32 hex, for a classic `*.openai.azure.com` resource
+ *   - `foundry-key`  — longer, mixed-case, base64-ish, for an AI Foundry
+ *                      `*.services.ai.azure.com` resource
+ *
+ * Reporting a working 84-character Foundry key as `unexpected` sends whoever is
+ * reading the log after it, when the real fault is usually the endpoint or the
+ * deployment name. Naming the shape says what was found without judging it.
+ */
+export function describeKeyShape(key) {
+  const k = String(key ?? '').trim()
+  if (k === '') return 'none'
+  if (looksLikeResourceKey(k)) return 'resource-key'
+  if (k.length >= 32 && /^[A-Za-z0-9_\-.:+/=]+$/.test(k)) return 'foundry-key'
+  return 'unexpected'
 }
 
 const AZURE_401 = /invalid subscription key|wrong api endpoint|access denied/i

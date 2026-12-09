@@ -20,9 +20,32 @@ import { since } from './log.js';
 
 const serviceType = z.enum(['frontend', 'backend', 'database', 'resource']);
 
+/**
+ * Which project an op acts on, when the thread is not already inside one.
+ *
+ * Only the global agent needs it: a canvas thread carries its project, and the
+ * executor falls back to that. Accepting a name as well as an id is deliberate
+ * -- the model has just read `list_projects` and copying the human name back is
+ * what it does naturally.
+ */
+const projectRef = z.string().min(1).max(64).optional();
+
 export const OP_SCHEMAS = {
+  // The global agent's entry point: with no project there is nothing to add a
+  // node to, so this has to be an op rather than a precondition. Every op after
+  // it in the same plan targets the project it creates.
+  create_project: z.object({
+    op: z.literal('create_project'),
+    name: z.string().min(2).max(64),
+    // projects.github_url is NOT NULL. A bare owner/repo is accepted and
+    // expanded by the executor, because that is how a user types a repository
+    // into a chat box.
+    githubUrl: z.string().min(1).max(400),
+  }).strict(),
+
   add_node: z.object({
     op: z.literal('add_node'),
+    project: projectRef,
     name: z.string().min(2).max(64),
     serviceType,
     // The target is a provider id from the registry (vercel, render, cloudflare,
@@ -37,6 +60,7 @@ export const OP_SCHEMAS = {
 
   add_edge: z.object({
     op: z.literal('add_edge'),
+    project: projectRef,
     // Explicit role names, because `from`/`to` reads like data flow and a model
     // asked to "wire web-2 to api" made the frontend the provider of the
     // backend's URL, which is backwards and unusable.
@@ -72,6 +96,7 @@ export const OP_SCHEMAS = {
 
   update_service: z.object({
     op: z.literal('update_service'),
+    project: projectRef,
     service: z.string().min(1).max(64),
     patch: z.object({
       branch: z.string().max(255).optional(),
@@ -93,6 +118,7 @@ export const OP_SCHEMAS = {
 
   set_env_var: z.object({
     op: z.literal('set_env_var'),
+    project: projectRef,
     service: z.string().min(1).max(64),
     key: z.string().min(1).max(255),
     value: z.string().max(65_536),
@@ -101,6 +127,7 @@ export const OP_SCHEMAS = {
 
   deploy: z.object({
     op: z.literal('deploy'),
+    project: projectRef,
     service: z.string().min(1).max(64),
     branch: z.string().max(255).optional(),
   }).strict(),
@@ -144,14 +171,20 @@ export function validateOps(raw) {
 /** One line per op, for the approval card. Precise enough to refuse. */
 export function describeOps(ops) {
   return ops.map((o) => {
+    // The project is only worth a suffix when the op names one explicitly: in a
+    // canvas thread every op is in the same project and repeating it on every
+    // line makes the diff harder to read, not easier.
+    const where = o.project ? ` in ${o.project}` : '';
     switch (o.op) {
-      case 'add_node': return `Create ${o.serviceType} node “${o.name}”${o.target ? ` on ${o.target}` : ''}`;
-      case 'add_edge': return `Wire ${o.from} → ${o.to}${o.varName ? ` as ${o.varName}` : ''}`;
+      case 'create_project': return `Create project “${o.name}” from ${repositoryFrom(o.githubUrl)}`;
+      case 'add_node': return `Create ${o.serviceType} node “${o.name}”${o.target ? ` on ${o.target}` : ''}${where}`;
+      case 'add_edge': return `Wire ${o.from} → ${o.to}${o.varName ? ` as ${o.varName}` : ''}${where}`;
       case 'update_service': return `Update ${o.service} (${Object.keys(o.patch).join(', ')})`
         + (o.patch.deployTarget ? `, deploy on ${o.patch.deployTarget}` : '')
-        + (o.patch.installCommand ? `, install with “${o.patch.installCommand}”` : '');
-      case 'set_env_var': return `Set ${o.key} on ${o.service}`;
-      case 'deploy': return `Deploy ${o.service}${o.branch ? ` from ${o.branch}` : ''}`;
+        + (o.patch.installCommand ? `, install with “${o.patch.installCommand}”` : '')
+        + where;
+      case 'set_env_var': return `Set ${o.key} on ${o.service}${where}`;
+      case 'deploy': return `Deploy ${o.service}${o.branch ? ` from ${o.branch}` : ''}${where}`;
       default: return o.op;
     }
   });
@@ -169,7 +202,9 @@ export const opsNeedAttention = (ops) => ops.some((o) => DESTRUCTIVE.has(o.op));
 // VITE_API_URL into the bundle, so deploying it first and linking afterwards
 // produces a site with no API. Provider deploys therefore run before the link and
 // consumer deploys after it.
-const FIXED_RANK = { add_node: 0, update_service: 1, set_env_var: 2, add_edge: 4 };
+// `create_project` is -1 rather than 0: everything else in the plan needs the
+// project to exist, including the add_node ops that used to lead.
+const FIXED_RANK = { create_project: -1, add_node: 0, update_service: 1, set_env_var: 2, add_edge: 4 };
 
 /** Sort ops into dependency order, keeping the model's order within a rank. */
 export function orderOps(ops) {
@@ -225,7 +260,44 @@ export function resolveServiceRef(services, ref) {
   return list.find((s) => serviceIdOf(s) === ref) ?? list.find((s) => serviceNameOf(s) === ref) ?? null;
 }
 
-export async function applyOps({ ops, projectId, userId }) {
+/** `owner/repo` is what a user types; `projects.github_url` must be a URL. */
+export function normalizeGithubUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (raw === '') return raw;
+  if (/^https?:\/\//i.test(raw)) return raw.replace(/\.git$/, '');
+  if (/^git@github\.com:/.test(raw)) {
+    return `https://github.com/${raw.replace(/^git@github\.com:/, '').replace(/\.git$/, '')}`;
+  }
+  // Bare owner/repo, which is how a repository gets typed into a chat box.
+  return `https://github.com/${raw.replace(/^\/+/, '').replace(/\.git$/, '')}`;
+}
+
+// The projects API serializes { id, name }; other call sites say
+// projectId/projectName. Same trap as serviceIdOf below, same fix.
+export const projectIdOf = (p) => String(p?.projectId ?? p?.id ?? '');
+export const projectNameOf = (p) => String(p?.projectName ?? p?.name ?? '');
+
+/**
+ * Replay approved ops against the control API.
+ *
+ * Goes over HTTP to 127.0.0.1 rather than importing the service modules: one
+ * code path serves the canvas, the MCP server and this executor, so an op cannot
+ * behave differently depending on who asked for it.
+ *
+ * `projectId` is the thread's project and may be **null** — that is the global
+ * agent, which starts outside any project. Each op therefore resolves its own
+ * target, in this order:
+ *
+ *   1. `op.project` (an id or a name), for acting on a named project
+ *   2. the project a `create_project` op earlier in this same plan just made
+ *   3. the thread's project
+ *
+ * Nothing is written until every op has resolved one. Discovering on op 4 that
+ * there is no project would leave three applied and a plan the user cannot
+ * re-approve, so the walk below is a pre-flight: it fails the whole plan with a
+ * message the model can act on, having changed nothing.
+ */
+export async function applyOps({ ops, projectId, userId, onProjectCreated = null }) {
   const token = mintAgentToken(userId);
   const base = `http://127.0.0.1:${env.PORT}`;
 
@@ -247,31 +319,141 @@ export async function applyOps({ ops, projectId, userId }) {
     return payload;
   }
 
-  // Resolve names to ids once, and refresh after each create so a later op in the
-  // same plan can reference a node an earlier op just made.
-  const project = await call('GET', `/api/v1/projects/${projectId}`);
-  let services = (await call('GET', `/api/v1/projects/${projectId}/services`)).services ?? [];
+  /* ----------------------------------------------------- project resolution */
+
+  // Fetched lazily: a canvas thread whose ops all omit `project` never needs the
+  // list at all. Reset after create_project so a later op can name it.
+  let projectList = null;
+  const loadProjects = async () => {
+    projectList ??= (await call('GET', '/api/v1/projects')).projects ?? [];
+    return projectList;
+  };
+  const resolveProjectRef = async (ref) => {
+    const list = await loadProjects();
+    const hit = list.find((x) => projectIdOf(x) === ref)
+      ?? list.find((x) => projectNameOf(x) === ref);
+    return hit ? projectIdOf(hit) : null;
+  };
+  const availableProjects = async () => {
+    const list = await loadProjects();
+    return list.length
+      ? `available: ${list.map((x) => `${projectNameOf(x)} (${projectIdOf(x)})`).join(', ')}`
+      : 'you have no projects yet';
+  };
+
+  // The project ops target when they do not name one. Moves to whatever
+  // create_project makes, so "create a project and deploy this repo into it" is
+  // one plan rather than two turns.
+  let current = projectId ?? null;
+  const ordered = orderOps(ops);
+
+  /* ------------------------------------------------------------- pre-flight */
+
+  const problems = [];
+  let scoped = current !== null;
+  for (const [i, op] of ordered.entries()) {
+    if (op.op === 'create_project') { scoped = true; continue; }
+    if (op.project) {
+      const resolved = await resolveProjectRef(op.project);
+      if (!resolved) {
+        problems.push(
+          `op ${i + 1} (${op.op}): no project named or id’d “${op.project}” — ${await availableProjects()}`,
+        );
+      }
+      continue;
+    }
+    if (!scoped) {
+      problems.push(
+        `op ${i + 1} (${op.op}): no project in scope — either put a create_project op first, `
+        + 'or set "project" on this op to the project it belongs to',
+      );
+    }
+  }
+  if (problems.length > 0) {
+    agentLog.warn('plan.preflight-failed', { problems: problems.length });
+    return [
+      { op: 'preflight', ok: false, code: 'PROJECT_NOT_RESOLVED', detail: problems.join('; ') },
+      ...ordered.map((op) => ({
+        op: op.op,
+        ok: false,
+        skipped: true,
+        detail: 'not attempted: the plan does not say which project to act on',
+      })),
+    ];
+  }
+
+  /* --------------------------------------------------------- per-project reads */
+
+  const projectCache = new Map();
+  const loadProject = async (pid) => {
+    if (!projectCache.has(pid)) {
+      projectCache.set(pid, (await call('GET', `/api/v1/projects/${pid}`)).project ?? null);
+    }
+    return projectCache.get(pid);
+  };
+
+  const servicesCache = new Map();
+  const loadServices = async (pid) => {
+    if (!servicesCache.has(pid)) {
+      servicesCache.set(pid, (await call('GET', `/api/v1/projects/${pid}/services`)).services ?? []);
+    }
+    return servicesCache.get(pid);
+  };
+
   const svcId = serviceIdOf;
   const svcName = serviceNameOf;
-  const findService = (ref) => resolveServiceRef(services, ref);
-
-  const results = [];
   // A name the model invented is the commonest way a plan fails, and "no service
   // named 'api'" gives it nothing to correct with — so it retries the same guess.
   // Listing what actually exists turns the dead end into a next step.
-  const availableNames = () => {
-    const names = services.map((s) => `${svcName(s)} (${svcId(s)})`);
+  const availableNames = (services) => {
+    const names = services.map((x) => `${svcName(x)} (${svcId(x)})`);
     return names.length ? `available: ${names.join(', ')}` : 'this project has no services yet';
   };
-  const ordered = orderOps(ops);
+
+  const results = [];
+  const ranIn = new Set();
   for (const [i, op] of ordered.entries()) {
     const startedOp = Date.now();
     try {
+      if (op.op === 'create_project') {
+        const created = await call('POST', '/api/v1/projects', {
+          name: op.name,
+          githubUrl: normalizeGithubUrl(op.githubUrl),
+        });
+        const proj = created.project ?? created;
+        const id = projectIdOf(proj);
+        current = id;
+        // The cached list predates this project, so a later op naming it by name
+        // would not find it.
+        projectList = null;
+        // Lets the caller bind the thread, so the rest of the conversation is
+        // scoped to the project that was just made.
+        await onProjectCreated?.(id);
+        agentLog.info('op.project-created', { project: id });
+        results.push({
+          op: op.op,
+          ok: true,
+          detail: `project ${projectNameOf(proj)} created (${id})`,
+          projectId: id,
+        });
+        continue;
+      }
+
+      const pid = op.project ? await resolveProjectRef(op.project) : current;
+      if (!pid) {
+        // Unreachable after the pre-flight above, kept so that a future op kind
+        // which forgets to declare `project` fails loudly instead of PATCHing
+        // `/api/v1/projects/null/...`.
+        throw Object.assign(new Error('no project in scope for this op'), { code: 'PROJECT_NOT_RESOLVED' });
+      }
+      ranIn.add(pid);
+
       if (op.op === 'add_node') {
-        const created = await call('POST', `/api/v1/projects/${projectId}/services`, {
+        const project = await loadProject(pid);
+        const created = await call('POST', `/api/v1/projects/${pid}/services`, {
           name: op.name,
           serviceType: op.serviceType,
-          repository: op.repository ?? repositoryFrom(project.project?.githubUrl),
+          repository: op.repository ?? repositoryFrom(project?.githubUrl),
           branch: op.branch ?? 'main',
           rootDirectory: op.rootDirectory ?? '.',
           serviceConfig: {
@@ -280,17 +462,21 @@ export async function applyOps({ ops, projectId, userId }) {
             ...(op.canvas ? { canvas: op.canvas } : {}),
           },
         });
-        services = (await call('GET', `/api/v1/projects/${projectId}/services`)).services ?? [];
+        // Refresh so a later op in the same plan can reference what this made.
+        servicesCache.delete(pid);
         const svc = created.service ?? created;
         results.push({ op: op.op, ok: true, detail: `${svcName(svc)} created (${svcId(svc)})`, serviceId: svcId(svc) });
         continue;
       }
 
+      const services = await loadServices(pid);
+      const findService = (ref) => resolveServiceRef(services, ref);
+
       const consumer = op.service || op.to;
       const target = findService(consumer);
       if (!target) {
         throw Object.assign(
-          new Error(`no service named or id’d “${consumer}” — ${availableNames()}`),
+          new Error(`no service named or id’d “${consumer}” — ${availableNames(services)}`),
           { code: 'SERVICE_NOT_FOUND' },
         );
       }
@@ -299,11 +485,11 @@ export async function applyOps({ ops, projectId, userId }) {
         const provider = findService(op.from);
         if (!provider) {
           throw Object.assign(
-            new Error(`no service “${op.from}” — ${availableNames()}`),
+            new Error(`no service “${op.from}” — ${availableNames(services)}`),
             { code: 'SERVICE_NOT_FOUND' },
           );
         }
-        const link = await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/links`, {
+        const link = await call('POST', `/api/v1/projects/${pid}/services/${svcId(target)}/links`, {
           providerServiceId: svcId(provider),
           ...(op.varName ? { varName: op.varName } : {}),
         });
@@ -316,11 +502,11 @@ export async function applyOps({ ops, projectId, userId }) {
         // service_config wholesale, so the canvas position and any provider keys
         // already stored would be lost.
         const patch = { ...op.patch };
-        const current = target.serviceConfig ?? {};
+        const stored = target.serviceConfig ?? {};
         let serviceConfig = null;
 
         if (patch.deployTarget) {
-          serviceConfig = { ...current, provider: patch.deployTarget, deployTarget: patch.deployTarget };
+          serviceConfig = { ...stored, provider: patch.deployTarget, deployTarget: patch.deployTarget };
           delete patch.deployTarget;
         }
 
@@ -329,14 +515,14 @@ export async function applyOps({ ops, projectId, userId }) {
           if (patch[key] !== undefined) { providerCfg[key] = patch[key]; delete patch[key]; }
         }
         if (Object.keys(providerCfg).length > 0) {
-          const provider = serviceConfig?.deployTarget ?? current.deployTarget ?? current.provider ?? 'vercel';
-          const base = serviceConfig ?? current;
+          const provider = serviceConfig?.deployTarget ?? stored.deployTarget ?? stored.provider ?? 'vercel';
+          const baseCfg = serviceConfig ?? stored;
           // A native provider key (e.g. `vercel`) unless the target names none.
-          serviceConfig = { ...base, [provider]: { ...base[provider], ...providerCfg } };
+          serviceConfig = { ...baseCfg, [provider]: { ...baseCfg[provider], ...providerCfg } };
         }
 
         if (serviceConfig) patch.serviceConfig = serviceConfig;
-        await call('PATCH', `/api/v1/projects/${projectId}/services/${svcId(target)}`, patch);
+        await call('PATCH', `/api/v1/projects/${pid}/services/${svcId(target)}`, patch);
         results.push({
           op: op.op,
           ok: true,
@@ -347,7 +533,7 @@ export async function applyOps({ ops, projectId, userId }) {
       }
 
       if (op.op === 'set_env_var') {
-        await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/env`, {
+        await call('POST', `/api/v1/projects/${pid}/services/${svcId(target)}/env`, {
           key: op.key,
           value: op.value,
           sensitive: op.sensitive ?? true,
@@ -357,7 +543,7 @@ export async function applyOps({ ops, projectId, userId }) {
       }
 
       if (op.op === 'deploy') {
-        const dep = await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/deployments`, op.branch ? { branch: op.branch } : {});
+        const dep = await call('POST', `/api/v1/projects/${pid}/services/${svcId(target)}/deployments`, op.branch ? { branch: op.branch } : {});
         const d = dep.deployment ?? dep;
         results.push({ op: op.op, ok: true, detail: `${svcName(target)} deploying (${d.deploymentId ?? 'queued'}, ${d.status ?? 'queued'})`, serviceId: svcId(target) });
         continue;

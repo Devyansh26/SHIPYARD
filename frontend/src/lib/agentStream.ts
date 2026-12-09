@@ -18,7 +18,8 @@ export interface PlanProposal {
 }
 
 export interface AgentHandlers {
-  onMeta?: (e: { threadId: string; projectId: string }) => void
+  /** `projectId` is null on a global thread that has not been bound to one yet. */
+  onMeta?: (e: { threadId: string; projectId: string | null }) => void
   onToken?: (text: string) => void
   onNode?: (name: string) => void
   onTool?: (e: { name: string; status: string }) => void
