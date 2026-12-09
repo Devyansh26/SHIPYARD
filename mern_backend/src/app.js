@@ -25,6 +25,7 @@ import databaseRoutes from './modules/database/routes.js';
 import detectRoutes from './modules/detect/routes.js';
 import linkRoutes from './modules/links/routes.js';
 import internalRoutes from './modules/internal/routes.js';
+import agentRoutes from './modules/agent/routes.js';
 
 /**
  * Translates TRUST_PROXY into what `app.set('trust proxy', ...)` expects.
@@ -99,6 +100,9 @@ export function createApp() {
   // connection string as an environment variable on the backend.
   app.use('/api/v1/projects/:projectId/services/:serviceId/links', linkRoutes);
   app.use('/api/v1/deployments', deploymentRoutes);
+  // The agent harness (LangGraph). Session-authenticated like the canvas, and
+  // answers 501 while unconfigured rather than failing at boot.
+  app.use('/api/v1/agent', agentRoutes);
   // Service-to-service (CMS / deployment worker), shared-secret auth, no session.
   app.use('/api/v1/internal', internalRoutes);
 

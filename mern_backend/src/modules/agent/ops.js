@@ -1,0 +1,389 @@
+// The four things the agent is allowed to change, and the code that changes them.
+//
+// This file is the security boundary of the harness. The model never calls a
+// mutating API directly: it proposes an op list, the user approves it, and only
+// then does `applyOps` replay the list through the same HTTP endpoints the
+// canvas uses. Consequences that fall out of that shape:
+//
+//   * a prompt injection cannot reach a route that is not in OPS
+//   * the approval card can describe the change before it exists
+//   * the executor is ordinary code, testable without a model
+//
+// Every op is idempotent-ish: `add_node` is keyed by name (a duplicate name is a
+// 409 from the services route, which is reported rather than retried) and
+// `add_edge` overwrites the variable it writes, exactly as dragging an edge does.
+import { z } from 'zod';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config/env.js';
+import { agentLog } from './log.js';
+import { since } from './log.js';
+
+const serviceType = z.enum(['frontend', 'backend', 'database', 'resource']);
+
+export const OP_SCHEMAS = {
+  add_node: z.object({
+    op: z.literal('add_node'),
+    name: z.string().min(2).max(64),
+    serviceType,
+    // The target is a provider id from the registry (vercel, render, cloudflare,
+    // azure, container). Left unset, the backend's default for the type applies.
+    target: z.string().max(32).optional(),
+    preset: z.string().max(64).optional(),
+    repository: z.string().min(1).optional(),
+    branch: z.string().max(255).optional(),
+    rootDirectory: z.string().max(255).optional(),
+    canvas: z.object({ x: z.number(), y: z.number() }).optional(),
+  }).strict(),
+
+  add_edge: z.object({
+    op: z.literal('add_edge'),
+    // Explicit role names, because `from`/`to` reads like data flow and a model
+    // asked to "wire web-2 to api" made the frontend the provider of the
+    // backend's URL, which is backwards and unusable.
+    //
+    //   providerService — supplies the value (a deployed backend, a database,
+    //                     a Cloudflare resource) and must already be live.
+    //   consumerService — receives that value as an environment variable.
+    providerService: z.string().min(1).max(64).optional(),
+    consumerService: z.string().min(1).max(64).optional(),
+    // Older spellings, still accepted so a pending plan written before the rename
+    // can be approved and applied.
+    from: z.string().min(1).max(64).optional(),
+    to: z.string().min(1).max(64).optional(),
+    service: z.string().min(1).max(64).optional(),
+    varName: z.string().min(1).max(255).optional(),
+  }).strict()
+    .transform((o) => {
+      const provider = o.providerService ?? o.from;
+      const consumer = o.consumerService ?? o.to ?? o.service;
+      return { ...o, from: provider, to: consumer };
+    })
+    .superRefine((o, ctx) => {
+      if (!o.from) {
+        ctx.addIssue({ code: 'custom', message: 'add_edge needs providerService (the service supplying the url/secret)' });
+      }
+      if (!o.to) {
+        ctx.addIssue({ code: 'custom', message: 'add_edge needs consumerService (the service that receives the environment variable)' });
+      }
+      if (o.from && o.to && o.from === o.to) {
+        ctx.addIssue({ code: 'custom', message: 'add_edge providerService and consumerService must differ' });
+      }
+    }),
+
+  update_service: z.object({
+    op: z.literal('update_service'),
+    service: z.string().min(1).max(64),
+    patch: z.object({
+      branch: z.string().max(255).optional(),
+      rootDirectory: z.string().max(255).optional(),
+      buildCommand: z.string().max(2000).nullable().optional(),
+      startCommand: z.string().max(2000).nullable().optional(),
+      // Expressed as intent rather than as a raw config object: PATCH replaces
+      // service_config wholesale, so sending one would erase the node's canvas
+      // position and every other setting already stored in it.
+      deployTarget: z.string().max(32).optional(),
+      // Provider build settings, stored under serviceConfig[provider]. The install
+      // command is the difference between a green and a red deploy whenever a
+      // repository has peer-dependency conflicts that npm refuses to resolve.
+      installCommand: z.string().max(2000).nullable().optional(),
+      outputDirectory: z.string().max(255).nullable().optional(),
+      framework: z.string().max(64).nullable().optional(),
+    }).strict(),
+  }).strict(),
+
+  set_env_var: z.object({
+    op: z.literal('set_env_var'),
+    service: z.string().min(1).max(64),
+    key: z.string().min(1).max(255),
+    value: z.string().max(65_536),
+    sensitive: z.boolean().optional(),
+  }).strict(),
+
+  deploy: z.object({
+    op: z.literal('deploy'),
+    service: z.string().min(1).max(64),
+    branch: z.string().max(255).optional(),
+  }).strict(),
+};
+
+export const OP_KINDS = Object.keys(OP_SCHEMAS);
+
+/** Ops that create something where nothing existed, worth showing first. */
+const DESTRUCTIVE = new Set(['deploy']);
+
+/**
+ * Validate a proposed op list.
+ *
+ * Returns normalised ops plus per-index errors instead of throwing on the first
+ * bad entry: the model usually gets four of five right, and dropping the bad one
+ * with a message it can read beats failing the whole plan.
+ */
+export function validateOps(raw) {
+  if (!Array.isArray(raw)) return { ops: [], errors: ['ops must be an array'] };
+  if (raw.length > 24) return { ops: [], errors: ['a plan may contain at most 24 ops'] };
+
+  const ops = [];
+  const errors = [];
+  raw.forEach((entry, i) => {
+    const schema = OP_SCHEMAS[entry?.op];
+    if (!schema) {
+      errors.push(`op ${i + 1}: unknown op ${JSON.stringify(entry?.op)} — allowed: ${OP_KINDS.join(', ')}`);
+      return;
+    }
+    const parsed = schema.safeParse(entry);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      errors.push(`op ${i + 1} (${entry.op}): ${first.path.join('.') || 'value'} — ${first.message}`);
+      return;
+    }
+    ops.push(parsed.data);
+  });
+  return { ops, errors };
+}
+
+/** One line per op, for the approval card. Precise enough to refuse. */
+export function describeOps(ops) {
+  return ops.map((o) => {
+    switch (o.op) {
+      case 'add_node': return `Create ${o.serviceType} node “${o.name}”${o.target ? ` on ${o.target}` : ''}`;
+      case 'add_edge': return `Wire ${o.from} → ${o.to}${o.varName ? ` as ${o.varName}` : ''}`;
+      case 'update_service': return `Update ${o.service} (${Object.keys(o.patch).join(', ')})`
+        + (o.patch.deployTarget ? `, deploy on ${o.patch.deployTarget}` : '')
+        + (o.patch.installCommand ? `, install with “${o.patch.installCommand}”` : '');
+      case 'set_env_var': return `Set ${o.key} on ${o.service}`;
+      case 'deploy': return `Deploy ${o.service}${o.branch ? ` from ${o.branch}` : ''}`;
+      default: return o.op;
+    }
+  });
+}
+
+export const opsNeedAttention = (ops) => ops.some((o) => DESTRUCTIVE.has(o.op));
+
+// Dependency order, not preference order. Left to itself a model wrote
+// [update, add_edge, deploy]: the edge was refused for want of a live URL, and
+// because a failure stops the plan, the deploy the user asked for never ran.
+//
+// Deploys get a side-dependent rank, because both orders are wrong for some
+// service. A provider must be live *before* the link reads its URL, while a
+// consumer usually needs the variable *before* it builds — a Vite frontend bakes
+// VITE_API_URL into the bundle, so deploying it first and linking afterwards
+// produces a site with no API. Provider deploys therefore run before the link and
+// consumer deploys after it.
+const FIXED_RANK = { add_node: 0, update_service: 1, set_env_var: 2, add_edge: 4 };
+
+/** Sort ops into dependency order, keeping the model's order within a rank. */
+export function orderOps(ops) {
+  const list = ops ?? [];
+  const providers = new Set();
+  const consumers = new Set();
+  for (const op of list) {
+    if (op?.op !== 'add_edge') continue;
+    const provider = op.from ?? op.providerService;
+    const consumer = op.to ?? op.consumerService;
+    if (provider) providers.add(String(provider));
+    if (consumer) consumers.add(String(consumer));
+  }
+
+  const rank = (op) => {
+    if (op?.op === 'deploy') {
+      // A service that supplies a URL has to exist first; anything else is a
+      // consumer and benefits from being deployed with the variable in place.
+      return providers.has(String(op.service)) ? 3 : 5;
+    }
+    return FIXED_RANK[op?.op] ?? 6;
+  };
+
+  return list
+    .map((op, i) => ({ op, i }))
+    .sort((a, b) => rank(a.op) - rank(b.op) || a.i - b.i)
+    .map((entry) => entry.op);
+}
+
+/** A short-lived bearer for the control API, scoped to the thread's owner. */
+function mintAgentToken(userId) {
+  return jwt.sign({ uid: String(userId), scope: 'agent' }, env.JWT_SECRET, { expiresIn: '10m' });
+}
+
+/**
+ * Replay approved ops against the control API.
+ *
+ * Goes over HTTP to 127.0.0.1 rather than importing the service modules: one
+ * code path serves the canvas, the MCP server and this executor, so an op cannot
+ * behave differently depending on who asked for it.
+ */
+// The services API serializes { id, name } (see serializeService), while some
+// call sites here and elsewhere say serviceId/serviceName. Reading only one
+// spelling made every comparison "undefined === ref", so a plan carrying a
+// perfectly correct service id still failed with SERVICE_NOT_FOUND.
+export const serviceIdOf = (s) => String(s?.serviceId ?? s?.id ?? '');
+export const serviceNameOf = (s) => String(s?.serviceName ?? s?.name ?? '');
+
+/** Find a service by id or by name, in that order. */
+export function resolveServiceRef(services, ref) {
+  if (!ref) return null;
+  const list = services ?? [];
+  return list.find((s) => serviceIdOf(s) === ref) ?? list.find((s) => serviceNameOf(s) === ref) ?? null;
+}
+
+export async function applyOps({ ops, projectId, userId }) {
+  const token = mintAgentToken(userId);
+  const base = `http://127.0.0.1:${env.PORT}`;
+
+  async function call(method, path, body) {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let payload = null;
+    try { payload = text ? JSON.parse(text) : null; } catch { payload = { _raw: text }; }
+    if (!res.ok) {
+      const err = new Error(payload?.error?.message || `HTTP ${res.status}`);
+      err.code = payload?.error?.code || 'OP_FAILED';
+      err.status = res.status;
+      throw err;
+    }
+    return payload;
+  }
+
+  // Resolve names to ids once, and refresh after each create so a later op in the
+  // same plan can reference a node an earlier op just made.
+  const project = await call('GET', `/api/v1/projects/${projectId}`);
+  let services = (await call('GET', `/api/v1/projects/${projectId}/services`)).services ?? [];
+  const svcId = serviceIdOf;
+  const svcName = serviceNameOf;
+  const findService = (ref) => resolveServiceRef(services, ref);
+
+  const results = [];
+  // A name the model invented is the commonest way a plan fails, and "no service
+  // named 'api'" gives it nothing to correct with — so it retries the same guess.
+  // Listing what actually exists turns the dead end into a next step.
+  const availableNames = () => {
+    const names = services.map((s) => `${svcName(s)} (${svcId(s)})`);
+    return names.length ? `available: ${names.join(', ')}` : 'this project has no services yet';
+  };
+  const ordered = orderOps(ops);
+  for (const [i, op] of ordered.entries()) {
+    const startedOp = Date.now();
+    try {
+      if (op.op === 'add_node') {
+        const created = await call('POST', `/api/v1/projects/${projectId}/services`, {
+          name: op.name,
+          serviceType: op.serviceType,
+          repository: op.repository ?? repositoryFrom(project.project?.githubUrl),
+          branch: op.branch ?? 'main',
+          rootDirectory: op.rootDirectory ?? '.',
+          serviceConfig: {
+            ...(op.target ? { provider: op.target, deployTarget: op.target } : {}),
+            ...(op.preset ? { preset: op.preset } : {}),
+            ...(op.canvas ? { canvas: op.canvas } : {}),
+          },
+        });
+        services = (await call('GET', `/api/v1/projects/${projectId}/services`)).services ?? [];
+        const svc = created.service ?? created;
+        results.push({ op: op.op, ok: true, detail: `${svcName(svc)} created (${svcId(svc)})`, serviceId: svcId(svc) });
+        continue;
+      }
+
+      const consumer = op.service || op.to;
+      const target = findService(consumer);
+      if (!target) {
+        throw Object.assign(
+          new Error(`no service named or id’d “${consumer}” — ${availableNames()}`),
+          { code: 'SERVICE_NOT_FOUND' },
+        );
+      }
+
+      if (op.op === 'add_edge') {
+        const provider = findService(op.from);
+        if (!provider) {
+          throw Object.assign(
+            new Error(`no service “${op.from}” — ${availableNames()}`),
+            { code: 'SERVICE_NOT_FOUND' },
+          );
+        }
+        const link = await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/links`, {
+          providerServiceId: svcId(provider),
+          ...(op.varName ? { varName: op.varName } : {}),
+        });
+        results.push({ op: op.op, ok: true, detail: `${link.varName ?? op.varName ?? 'variable'} written from ${op.from}`, serviceId: svcId(target) });
+        continue;
+      }
+
+      if (op.op === 'update_service') {
+        // Merge into the existing config instead of replacing it: PATCH replaces
+        // service_config wholesale, so the canvas position and any provider keys
+        // already stored would be lost.
+        const patch = { ...op.patch };
+        const current = target.serviceConfig ?? {};
+        let serviceConfig = null;
+
+        if (patch.deployTarget) {
+          serviceConfig = { ...current, provider: patch.deployTarget, deployTarget: patch.deployTarget };
+          delete patch.deployTarget;
+        }
+
+        const providerCfg = {};
+        for (const key of ['installCommand', 'outputDirectory', 'framework']) {
+          if (patch[key] !== undefined) { providerCfg[key] = patch[key]; delete patch[key]; }
+        }
+        if (Object.keys(providerCfg).length > 0) {
+          const provider = serviceConfig?.deployTarget ?? current.deployTarget ?? current.provider ?? 'vercel';
+          const base = serviceConfig ?? current;
+          // A native provider key (e.g. `vercel`) unless the target names none.
+          serviceConfig = { ...base, [provider]: { ...base[provider], ...providerCfg } };
+        }
+
+        if (serviceConfig) patch.serviceConfig = serviceConfig;
+        await call('PATCH', `/api/v1/projects/${projectId}/services/${svcId(target)}`, patch);
+        results.push({
+          op: op.op,
+          ok: true,
+          detail: `${svcName(target)} updated (${Object.keys(op.patch).join(', ')})`,
+          serviceId: svcId(target),
+        });
+        continue;
+      }
+
+      if (op.op === 'set_env_var') {
+        await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/env`, {
+          key: op.key,
+          value: op.value,
+          sensitive: op.sensitive ?? true,
+        });
+        results.push({ op: op.op, ok: true, detail: `${op.key} set on ${svcName(target)}`, serviceId: svcId(target) });
+        continue;
+      }
+
+      if (op.op === 'deploy') {
+        const dep = await call('POST', `/api/v1/projects/${projectId}/services/${svcId(target)}/deployments`, op.branch ? { branch: op.branch } : {});
+        const d = dep.deployment ?? dep;
+        results.push({ op: op.op, ok: true, detail: `${svcName(target)} deploying (${d.deploymentId ?? 'queued'}, ${d.status ?? 'queued'})`, serviceId: svcId(target) });
+        continue;
+      }
+
+      results.push({ op: op.op, ok: false, detail: 'unsupported op' });
+      agentLog.debug('op.applied', { n: i + 1, op: op.op, ms: since(startedOp) });
+    } catch (err) {
+      // A failed op stops the plan: continuing would apply a half-wired graph
+      // that looks finished, which is worse than stopping with a reason. What is
+      // left over is reported explicitly, not silently dropped — a plan whose
+      // last op was a deploy must not read as "mostly applied".
+      agentLog.debug('op.failed', { op: op.op, code: err.code ?? null });
+      results.push({ op: op.op, ok: false, detail: err.message, code: err.code });
+      for (const rest of ordered.slice(i + 1)) {
+        results.push({ op: rest.op, ok: false, skipped: true, detail: 'not attempted: an earlier operation failed' });
+      }
+      break;
+    }
+  }
+  return results;
+}
+
+function repositoryFrom(githubUrl) {
+  if (!githubUrl) return 'owner/repo';
+  return String(githubUrl)
+    .replace(/^https?:\/\/(www\.)?github\.com\//, '')
+    .replace(/\.git$/, '');
+}

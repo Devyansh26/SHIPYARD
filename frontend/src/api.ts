@@ -36,6 +36,10 @@ export const api = {
   updateProject: (id: string, data: unknown) => req(`/api/v1/projects/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteProject: (id: string) => req(`/api/v1/projects/${id}`, { method: 'DELETE' }),
   services: (pid: string) => req(`/api/v1/projects/${pid}/services`),
+  // Agent harness: a thread is the unit LangGraph checkpoints, and it is
+  // created lazily on the first message.
+  agentThread: (projectId: string) =>
+    req('/api/v1/agent/threads', { method: 'POST', body: JSON.stringify({ projectId }) }) as Promise<{ threadId: string }>,
   createService: (pid: string, data: unknown) => req(`/api/v1/projects/${pid}/services`, { method: 'POST', body: JSON.stringify(data) }),
   updateService: (pid: string, sid: string, data: unknown) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteService: (pid: string, sid: string) => req(`/api/v1/projects/${pid}/services/${sid}`, { method: 'DELETE' }),
