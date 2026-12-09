@@ -1,0 +1,398 @@
+// The harness graph.
+//
+//   agent ──tool_calls──▶ tools ──▶ extractPlan ──plan?──▶ review ══interrupt══▶ apply ──┐
+//     ▲                     │                            │                              │
+//     └─────────────────────┴── no plan ────────────────┘◀── declined ── rejected ◀─────┘
+//
+// Two properties matter more than the shape:
+//
+//   1. Nothing mutates before `apply`. `review` interrupts, and LangGraph re-runs
+//      a node from its first line when it resumes — so `review` must stay free of
+//      side effects. It only describes the plan and reads the decision back.
+//   2. The checkpointer is Postgres, so a pending approval survives a restart.
+//      A deploy approved on a laptop and resumed after a crash still runs once.
+import { AIMessage, SystemMessage } from '@langchain/core/messages';
+import { AzureChatOpenAI, ChatOpenAI } from '@langchain/openai';
+import {
+  Annotation, Command, END, START, StateGraph, interrupt, messagesStateReducer,
+} from '@langchain/langgraph';
+import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
+import { ToolNode } from '@langchain/langgraph/prebuilt';
+import { env } from '../../config/env.js';
+import { buildTools } from './tools.js';
+import { applyOps, describeOps, opsNeedAttention, orderOps, validateOps } from './ops.js';
+import { systemPrompt } from './prompt.js';
+import { agentLog, logFailure, since } from './log.js';
+import { describeAgentError, fingerprint, looksLikeResourceKey } from './errors.js';
+
+const AgentState = Annotation.Root({
+  // Standard LangGraph chat state; the reducer appends rather than replaces.
+  messages: Annotation({ reducer: messagesStateReducer, default: () => [] }),
+  projectId: Annotation(),
+  // Proposed ops, waiting for a decision.
+  plan: Annotation(),
+  // Set by the resume payload.
+  decision: Annotation(),
+  // What actually happened, after approval.
+  results: Annotation(),
+});
+
+/* -------------------------------------------------------------- checkpointer */
+
+let saverPromise = null;
+
+/**
+ * One PostgresSaver for the process.
+ *
+ * `setup()` is idempotent and creates its own tables (checkpoints,
+ * checkpoint_writes, checkpoint_blobs) — it is not part of schema.sql on
+ * purpose, since those tables belong to LangGraph's versioning, not ours.
+ */
+function getSaver() {
+  saverPromise ??= (async () => {
+    const saver = PostgresSaver.fromConnString(env.DATABASE_URL);
+    await saver.setup();
+    return saver;
+  })();
+  return saverPromise;
+}
+
+/* --------------------------------------------------------------------- nodes */
+
+/**
+ * Which of Azure's two request shapes the configured endpoint implies.
+ *
+ * `https://<res>.openai.azure.com`            → classic: the deployment is a path
+ *                                               segment and api-version is required.
+ * `https://<res>.openai.azure.com/openai/v1`  → the OpenAI-compatible v1 surface:
+ *                                               the deployment goes in the body as
+ *                                               `model`, and there is no api-version.
+ *
+ * Getting this wrong is silent and confusing: feeding a v1 URL to the classic
+ * client produces `/openai/v1/openai/deployments/...`, which Azure answers with
+ * `404 Resource not found`.
+ */
+export function endpointShape(endpoint) {
+  return /\/openai\/v1\/?$/.test(String(endpoint ?? '').trim()) ? 'v1' : 'classic';
+}
+
+function modelFor(tools) {
+  const endpoint = String(env.AZURE_OPENAI_ENDPOINT ?? '').replace(/\/+$/, '');
+  const key = env.AZURE_OPENAI_API_KEY;
+
+  // `reasoning_effort` must go through modelKwargs: as a constructor field this
+  // client accepts it and silently drops it (verified by intercepting the
+  // request), which would leave the gateway's own value in place and reproduce
+  // the very 400 we are trying to fix.
+  const effortValue = env.AZURE_OPENAI_REASONING_EFFORT;
+  // Same setting, two spellings: chat completions take `reasoning_effort`, the
+  // Responses API takes `reasoning.effort` and returns
+  // "Unsupported parameter: 'reasoning_effort' … moved to 'reasoning.effort'".
+  const chatEffort = effortValue ? { modelKwargs: { reasoning_effort: effortValue } } : {};
+  const responsesEffort = effortValue ? { modelKwargs: { reasoning: { effort: effortValue } } } : {};
+
+  // The Responses API lives on the v1 surface, so it is reachable even when the
+  // configured endpoint is the classic resource URL — derive the base URL rather
+  // than requiring the operator to change AZURE_OPENAI_ENDPOINT.
+  const wantsResponses = env.AZURE_OPENAI_USE_RESPONSES_API === 'true';
+  const v1Base = endpoint.endsWith('/openai/v1') ? endpoint : `${endpoint}/openai/v1`;
+
+  // One client shape for Responses mode, whichever endpoint was configured:
+  // ChatOpenAI is the client that speaks /responses, and AzureChatOpenAI does not
+  // expose that switch at all.
+  if (wantsResponses) {
+    agentLog.info('model.ready', {
+      mode: 'responses',
+      endpoint,
+      baseURL: v1Base,
+      model: env.AZURE_OPENAI_DEPLOYMENT,
+      keyFingerprint: fingerprint(key),
+      keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+      reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+    });
+    return new ChatOpenAI({
+      model: env.AZURE_OPENAI_DEPLOYMENT,
+      apiKey: key,
+      configuration: {
+        baseURL: v1Base,
+        ...(key ? { defaultHeaders: { 'api-key': key } } : {}),
+      },
+      temperature: 0,
+      useResponsesApi: true,
+      ...responsesEffort,
+    }).bindTools(tools);
+  }
+
+  if (endpointShape(endpoint) === 'v1') {
+    // Azure's v1 surface is OpenAI-shaped: `model` is the deployment name and the
+    // key travels as a bearer token. `api-key` is sent as well because some
+    // gateway front-ends (APIM-style) only accept that header.
+    agentLog.info('model.ready', {
+      mode: 'v1',
+      endpoint,
+      model: env.AZURE_OPENAI_DEPLOYMENT,
+      keyFingerprint: fingerprint(key),
+      keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+      reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+      api: env.AZURE_OPENAI_USE_RESPONSES_API === 'true' ? 'responses' : 'chat',
+    });
+    return new ChatOpenAI({
+      model: env.AZURE_OPENAI_DEPLOYMENT,
+      apiKey: key,
+      configuration: {
+        baseURL: endpoint,
+        ...(key ? { defaultHeaders: { 'api-key': key } } : {}),
+      },
+      temperature: 0,
+      ...chatEffort,
+    }).bindTools(tools);
+  }
+
+  agentLog.info('model.ready', {
+    mode: 'classic',
+    endpoint,
+    deployment: env.AZURE_OPENAI_DEPLOYMENT,
+    apiVersion: env.AZURE_OPENAI_API_VERSION,
+    keyFingerprint: fingerprint(key),
+    keyShape: looksLikeResourceKey(key) ? 'resource-key' : 'unexpected',
+    reasoningEffort: env.AZURE_OPENAI_REASONING_EFFORT ?? '(unset)',
+    api: 'chat',
+  });
+  return new AzureChatOpenAI({
+    azureOpenAIEndpoint: endpoint,
+    // Azure has no `model` field: the deployment name decides which model
+    // answers, and it is per-resource. Renaming the deployment in Azure is a
+    // config change here, not a code change.
+    azureOpenAIApiDeploymentName: env.AZURE_OPENAI_DEPLOYMENT,
+    azureOpenAIApiVersion: env.AZURE_OPENAI_API_VERSION,
+    // Key auth when a key is present; otherwise a token provider, so a bearer
+    // token (Entra ID / managed identity) works without a stored secret.
+    ...(key
+      ? { azureOpenAIApiKey: key }
+      : { azureADTokenProvider: async () => env.AZURE_OPENAI_AD_TOKEN ?? '' }),
+    temperature: 0,
+  }).bindTools(tools);
+}
+
+/**
+ * Build the graph. Injectable only for tests: `llm` and `executor` default to the
+ * real model and the real op executor, and nothing else in the codebase passes
+ * them. That seam is what lets the approval path be tested without a model key,
+ * an MCP server or a database.
+ */
+export function makeGraphWith({ tools, llm: injectedLlm = null, executor = applyOps }) {
+  const llm = injectedLlm ?? modelFor(tools);
+  const toolNode = new ToolNode(tools);
+
+  /** Reason, and either answer or ask for tools. */
+  const agent = async (state) => {
+    // Only propose_plan has no MCP dependency: no read tool means no view of the
+    // canvas, and the prompt has to say so or the model guesses names.
+    const readTools = tools.filter((t) => t.name !== 'propose_plan');
+    const messages = state.messages.some((m) => m.getType?.() === 'system')
+      ? state.messages
+      : [
+          new SystemMessage(systemPrompt(state.projectId, { blind: readTools.length === 0 })),
+          ...state.messages,
+        ];
+    const response = await llm.invoke(messages);
+    return { messages: [response] };
+  };
+
+  /**
+   * Lift a proposal out of the tool result.
+   *
+   * `propose_plan` is a pure function that echoes validated ops, so the plan is
+   * recovered from the message rather than written by the tool — which keeps
+   * this node the only place state.plan is set.
+   */
+  const extractPlan = async (state) => {
+    const last = [...state.messages].reverse()
+      .find((m) => m.getType?.() === 'tool' && m.name === 'propose_plan');
+    if (!last) return {};
+
+    let parsed;
+    try { parsed = JSON.parse(typeof last.content === 'string' ? last.content : JSON.stringify(last.content)); } catch { return {}; }
+    const { ops, errors } = validateOps(parsed?.ops);
+
+    if (errors.length > 0) {
+      // Hand the validation errors back to the model instead of the user: it can
+      // fix its own plan, and a malformed op is not something to approve.
+      return {
+        messages: [new SystemMessage(
+          `Your plan was rejected before approval for these reasons:\n- ${errors.join('\n- ')}\n`
+          + 'Call propose_plan again with a corrected plan. Allowed ops: ' + Object.keys({ add_node: 1, add_edge: 1, update_service: 1, set_env_var: 1, deploy: 1 }).join(', ') + '.',
+        )],
+      };
+    }
+    if (ops.length === 0) return {};
+    // Reorder before showing the diff, so the order the user approves is the
+    // order it will run in.
+    const ordered = orderOps(ops);
+    const plan = { summary: parsed.summary ?? 'Plan', ops: ordered, lines: describeOps(ordered), needsAttention: opsNeedAttention(ordered) };
+    agentLog.info('plan.proposed', { ops: ops.length, attention: plan.needsAttention, kinds: ops.map((o) => o.op) });
+    return { plan };
+  };
+
+  /**
+   * Ask the human. Side-effect free by contract: on resume this runs again from
+   * the top, and `interrupt()` returns the approval the second time through.
+   */
+  const review = async (state) => {
+    agentLog.info('plan.review', { ops: state.plan?.ops?.length ?? 0 });
+    const decision = interrupt({
+      type: 'plan_approval',
+      summary: state.plan?.summary ?? 'Plan',
+      lines: state.plan?.lines ?? [],
+      ops: state.plan?.ops ?? [],
+      needsAttention: state.plan?.needsAttention ?? false,
+    });
+    const approved = decision?.approved === true;
+    agentLog.info('plan.decided', { approved, note: decision?.note ?? undefined });
+    return { decision: { approved, note: decision?.note ?? null } };
+  };
+
+  /** The only node that changes anything. Runs once, after approval. */
+  const apply = async (state, config) => {
+    const startedApply = Date.now();
+    const results = await executor({
+      ops: state.plan.ops,
+      projectId: state.projectId,
+      userId: config.configurable?.userId,
+    });
+    const ok = results.filter((r) => r.ok).length;
+    const failed = results.filter((r) => !r.ok);
+    agentLog.info('plan.applied', { ok, failed: failed.length, ms: since(startedApply) });
+    for (const r of failed) agentLog.error('op.failed', { op: r.op, code: r.code, detail: r.detail });
+    return {
+      results,
+      plan: null,
+      messages: [new SystemMessage(
+        `Applied ${ok} of ${results.length} approved operations:\n`
+        + results.map((r) => `${r.ok ? 'OK' : 'FAILED'} — ${r.detail}`).join('\n')
+        + (failed.length ? '\nReport the failure plainly and suggest the fix; do not retry automatically.' : '')
+        + '\nSummarise this for the user in one short paragraph.',
+      )],
+    };
+  };
+
+  const rejected = async (state) => ({
+    plan: null,
+    messages: [new SystemMessage(
+      'The user declined this plan and nothing was applied. '
+      + `Ask what to change, or propose a different plan.${state.decision?.note ? ` Their note: ${state.decision.note}` : ''}`,
+    )],
+  });
+
+  return new StateGraph(AgentState)
+    .addNode('agent', agent)
+    .addNode('tools', toolNode)
+    .addNode('extractPlan', extractPlan)
+    .addNode('review', review)
+    .addNode('apply', apply)
+    .addNode('rejected', rejected)
+    .addEdge(START, 'agent')
+    // Answer directly, or go run tools.
+    .addConditionalEdges('agent', (state) => {
+      const last = state.messages.at(-1);
+      const calls = last instanceof AIMessage ? last.tool_calls ?? [] : [];
+      return calls.length > 0 ? 'tools' : END;
+    }, { tools: 'tools', [END]: END })
+    .addEdge('tools', 'extractPlan')
+    // A plan goes to approval; a plain read result goes back to the model.
+    .addConditionalEdges('extractPlan', (state) => (state.plan ? 'review' : 'agent'), {
+      review: 'review', agent: 'agent',
+    })
+    .addConditionalEdges('review', (state) => (state.decision?.approved ? 'apply' : 'rejected'), {
+      apply: 'apply', rejected: 'rejected',
+    })
+    .addEdge('apply', 'agent')
+    .addEdge('rejected', 'agent');
+}
+
+/* ------------------------------------------------------------------ runs */
+
+/**
+ * Stream one turn.
+ *
+ * `streamMode: ['updates', 'messages']` is deliberate: `updates` carries node
+ * transitions and the `__interrupt__` chunk the UI needs, `messages` carries
+ * token deltas so the answer types out instead of appearing at once.
+ *
+ * The MCP toolset is built per turn, because it is scoped to one user's token —
+ * sharing it across users would be a privilege bug, not an optimisation.
+ */
+export async function* runTurn({ threadId, userId, projectId, input }) {
+  // Declared outside the try so a failure during tool discovery is still described
+  // in one place rather than escaping as a bare stack trace.
+  const started = Date.now();
+  const stats = { nodes: 0, toolCalls: 0, tokensIn: 0, tokensOut: 0, paused: false };
+  let dispose = async () => {};
+
+  try {
+    const built = await buildTools({ userId, projectId });
+    dispose = built.dispose;
+    const graph = makeGraphWith({ tools: built.tools }).compile({ checkpointer: await getSaver() });
+    // A fresh turn must carry projectId INTO state, or `apply` would execute the
+    // approved ops against an undefined project. A resume replays from the
+    // checkpoint, where projectId is already stored, and must not be merged into
+    // the Command.
+    const startInput = input instanceof Command ? input : { ...input, projectId };
+    agentLog.info('turn.start', {
+      thread: threadId,
+      project: projectId,
+      resumed: input instanceof Command,
+      messageChars: input?.messages?.[0]?.content?.length ?? null,
+    });
+
+    // This await is inside the try on purpose: the model is called while the
+    // stream is being established, so an auth failure surfaces here rather than
+    // during iteration — which is exactly where this used to escape undiagnosed.
+    const stream = await graph.stream(startInput, {
+      configurable: { thread_id: threadId, userId },
+      // The agent needs room for read → propose → approve → apply → summarise,
+      // but not unlimited room: a loop should fail loudly, not bill quietly.
+      recursionLimit: 40,
+      streamMode: ['updates', 'messages'],
+    });
+
+    for await (const chunk of stream) {
+      if (Array.isArray(chunk)) {
+        const [mode, payload] = chunk;
+        if (mode === 'updates' && payload && typeof payload === 'object') {
+          if (payload.__interrupt__) stats.paused = true;
+          stats.nodes += Object.keys(payload).length;
+        }
+        if (mode === 'messages') {
+          const message = payload?.[0];
+          if (message?.tool_call_chunks?.length) stats.toolCalls += message.tool_call_chunks.filter((c) => c?.name).length;
+          const usage = message?.usage_metadata;
+          if (usage) {
+            stats.tokensIn += usage.input_tokens ?? 0;
+            stats.tokensOut += usage.output_tokens ?? 0;
+          }
+        }
+      }
+      yield chunk;
+    }
+    agentLog.info(stats.paused ? 'turn.paused' : 'turn.done', { ...stats, ms: since(started) });
+  } catch (err) {
+    // Describe once, here, where the model config is in scope; the route reuses
+    // the result for the SSE payload instead of decoding it a second time.
+    const described = describeAgentError(err, {
+      endpoint: String(env.AZURE_OPENAI_ENDPOINT ?? '').replace(/\/+$/, ''),
+      deployment: env.AZURE_OPENAI_DEPLOYMENT,
+      keyLooksValid: looksLikeResourceKey(env.AZURE_OPENAI_API_KEY),
+    });
+    err.described = described;
+    logFailure('turn.failed', described, { thread: threadId, ...stats, ms: since(started) });
+    throw err;
+  } finally {
+    await dispose();
+  }
+}
+
+/** Resume a paused thread with the user's decision. */
+export async function* resumeTurn({ threadId, userId, projectId, decision }) {
+  yield* runTurn({ threadId, userId, projectId, input: new Command({ resume: decision }) });
+}

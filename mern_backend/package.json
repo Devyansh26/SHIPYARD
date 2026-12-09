@@ -8,9 +8,15 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "dev:once": "node src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "check:azure": "node scripts/probe-azure-auth.mjs"
   },
   "dependencies": {
+    "@langchain/core": "^1.5.2",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
+    "@langchain/mcp-adapters": "^2.0.3",
+    "@langchain/openai": "^1.8.6",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

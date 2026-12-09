@@ -31,6 +31,8 @@ erDiagram
     services ||--o{ service_routes : routes
     deployments ||--o{ deployment_logs : streams
     deployments ||--o{ deployment_events : records
+    users ||--o{ agent_threads : owns
+    projects ||--o{ agent_threads : scopes
 ```
 
 | Table | Domain | One row is |
@@ -46,6 +48,7 @@ erDiagram
 | `domains` | Ingress | One custom domain on a service |
 | `service_routes` | Ingress | One path prefix to one container port |
 | `project_resources` | Provider resources | One bucket, database or namespace |
+| `agent_threads` | Agent harness | One agent conversation, owned by a user |
 
 All timestamps are `TIMESTAMPTZ`. All primary keys are `VARCHAR(64)` ids
 generated in application code, not database sequences. Every table except the
@@ -349,6 +352,31 @@ Resources created or adopted through a connected provider — a Neon database, a
 | Index | Definition |
 |---|---|
 | `idx_project_resources_project_id` | `(project_id)` |
+
+---
+
+## 8. Agent harness
+
+### `agent_threads`
+
+Ownership for the LangGraph agent harness. LangGraph's Postgres checkpointer (its own `checkpoints`, `checkpoint_writes` and `checkpoint_blobs` tables, created by `setup()`, not by this file) stores conversation state but knows nothing about who a thread belongs to. This table is the permission check: every agent route resolves `(thread_id, user_id)` before it can resume a paused approval.
+
+No messages are stored here on purpose. Conversation state belongs to the checkpointer; a second copy would be a second source of truth for what the agent has already said.
+
+| Column | Type and constraints | Notes |
+|---|---|---|
+| `thread_id` | `VARCHAR(64) PRIMARY KEY` |  |
+| `user_id` | `VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE` |  |
+| `project_id` | `VARCHAR(64) NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE` |  |
+| `title` | `VARCHAR(120)` |  |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` |  |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` |  |
+
+**Indexes**
+
+| Index | Definition |
+|---|---|
+| `idx_agent_threads_user_project` | `(user_id, project_id, updated_at DESC)` |
 
 ---
 
