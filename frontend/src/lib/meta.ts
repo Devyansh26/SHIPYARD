@@ -36,6 +36,31 @@ export const TYPE_META: Record<ServiceType, { label: string; hint: string; deplo
 
 export const SERVICE_TYPES: ServiceType[] = ['frontend', 'backend', 'database', 'resource']
 
+/**
+ * The navigation a signed-in user sees — exactly two entries, because once you
+ * are in there are exactly two ways to deploy: by hand on the canvas, or by
+ * asking an agent.
+ *
+ * The signed-out nav is different and lives in `pages/Landing.tsx`: it points
+ * at the marketing sections of that one page (Workflow, Architecture, Targets)
+ * and has no meaning anywhere else. This list, by contrast, is rendered by both
+ * the landing header and `components/TopBar.tsx`, so it lives here — in the
+ * non-component module — rather than being duplicated in each or exported from
+ * a file that also exports components (which breaks fast refresh).
+ */
+export const SIGNED_IN_NAV: { to: string; label: string; hint: string }[] = [
+  {
+    to: '/projects',
+    label: 'Manual deployment',
+    hint: 'Lay services out on the canvas and deploy them yourself',
+  },
+  {
+    to: '/agent',
+    label: 'Agent',
+    hint: 'Describe the deployment and let an agent wire it up',
+  },
+]
+
 export const inputCls =
   'w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-ink outline-none transition ' +
   'placeholder:text-faint focus:border-accent focus:ring-2 focus:ring-accent/15'

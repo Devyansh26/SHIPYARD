@@ -1,0 +1,250 @@
+# =============================================================================
+# ShipYard -- local stack
+# =============================================================================
+#
+#   docker compose up -d --build      # frontend + Control API -> http://localhost:5173
+#   docker compose logs -f            # follow both
+#   docker compose down               # stop
+#
+# That default `up` is the whole brief: the frontend and the Control API, which
+# between them cover everything except container deploys (see CLAUDE.md).
+#
+#   docker compose --profile containers up -d --build
+#
+# adds Redis and the Container Management Service, so `backend` services with
+# deployTarget=container can be *enqueued*. The worker that drains that queue
+# (container_deploy) is NOT here on purpose -- it drives the host's Docker
+# daemon and needs host networking, which Docker Desktop on Windows/macOS does
+# not provide. Run it on its own Linux host with
+# container_deploy/docker-compose.yml.
+#
+# -----------------------------------------------------------------------------
+# Where configuration comes from
+# -----------------------------------------------------------------------------
+# Secrets are NOT duplicated into this file. Each service reads the .env it
+# already had on the host:
+#
+#   mern_backend/.env          <- the Control API's Zod-validated env
+#   container_management/.env  <- CMS's pydantic settings
+#
+# and this file overrides only the handful of values that must change inside a
+# container network -- a `localhost` in a .env means "this container", not "my
+# laptop". Compose-level knobs (host ports, NODE_ENV) live in the root .env;
+# copy .env.example to .env to change them. Everything has a working default, so
+# the root .env is optional.
+# =============================================================================
+
+name: shipyard
+
+x-logging: &json_logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  # ---------------------------------------------------------------------------
+  # Control API -- the only public backend (port 3001)
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./mern_backend
+      dockerfile: Dockerfile
+    image: shipyard-control-api:latest
+    container_name: shipyard-backend
+    restart: unless-stopped
+
+    env_file:
+      # Required. src/config/env.js parses this with Zod AT IMPORT, so a missing
+      # DATABASE_URL / JWT_SECRET / GITHUB_CLIENT_ID crashes the container at
+      # boot with the offending field named -- that is the design, not a bug.
+      # If the file does not exist yet:
+      #   cp mern_backend/.env.example mern_backend/.env
+      - ./mern_backend/.env
+
+    environment:
+      # `environment` beats `env_file`, so these win over the host .env.
+      PORT: "3001"
+
+      # NODE_ENV drives `secure: isProd` on the session cookie. Over plain
+      # http://localhost a Secure cookie is dropped by the browser, which looks
+      # exactly like a broken login -- so this stays `development` until there
+      # is TLS in front. Override in the root .env once there is.
+      NODE_ENV: ${NODE_ENV:-development}
+
+      # CORS origin, and the host the OAuth flow redirects back to. Must be the
+      # origin you actually type in the browser, i.e. the frontend's published
+      # port below.
+      FRONTEND_URL: ${PUBLIC_ORIGIN:-http://localhost:5173}
+
+      # One proxy in front: the nginx inside the frontend container. Without
+      # this, `req.ip` is nginx's container address for every request, so the
+      # 120/15min auth rate limiter becomes ONE bucket shared by all users --
+      # and express-rate-limit logs ERR_ERL_UNEXPECTED_X_FORWARDED_FOR on each
+      # hit. Stays unset outside compose, where the API is exposed directly and
+      # trusting X-Forwarded-For would let a client spoof its own IP.
+      TRUST_PROXY: "1"
+
+      # `localhost:8000` from inside this container is this container. CMS lives
+      # at its compose service name. Harmless when the `containers` profile is
+      # down: a backend deploy then fails with a connection error instead of
+      # reaching a nonexistent service, same as today.
+      CMS_BASE_URL: ${CMS_BASE_URL:-http://cms:8000}
+
+    ports:
+      # Published so you can curl the API directly, and so the GitHub OAuth
+      # callback in mern_backend/.env.example
+      # (http://localhost:3001/api/v1/auth/github/callback) keeps working
+      # unchanged. Cookies ignore port, so a session minted on :3001 is still
+      # sent to :5173 -- same host, same cookie jar.
+      - "${BACKEND_PORT:-3001}:3001"
+
+    healthcheck:
+      # Same probe as the image's HEALTHCHECK (GET /api/v1/health); restated
+      # only to shorten the interval so the frontend's gate below clears fast.
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3001/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    extra_hosts:
+      # Lets DATABASE_URL point at a Postgres running on your laptop
+      # (postgresql://...@host.docker.internal:5432/shipyard). Native on Docker
+      # Desktop; this line is what makes it resolve on Linux too. A Neon URL
+      # needs none of this.
+      - "host.docker.internal:host-gateway"
+
+    networks: [shipyard]
+    logging: *json_logging
+
+  # ---------------------------------------------------------------------------
+  # Frontend -- built SPA behind nginx, which also proxies /api to the backend
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Defaults to EMPTY, which means "same origin": the bundle issues
+        # relative /api/v1/... requests and nginx (below) forwards them to the
+        # backend, so the browser sees one origin and no CORS is involved.
+        #
+        # Setting it to http://localhost:3001 in the root .env also works -- the
+        # calls then go straight to the published API port and CORS handles
+        # them, since the backend allows FRONTEND_URL with credentials. Either
+        # way COOKIE_SAMESITE=lax is correct: a different port on localhost is
+        # cross-origin but still same-SITE, so the cookie is sent.
+        #
+        # Vite inlines this at BUILD time, so a change needs
+        # `docker compose build frontend`, not a restart.
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-}
+    image: shipyard-frontend:latest
+    container_name: shipyard-frontend
+    restart: unless-stopped
+
+    environment:
+      # Substituted into nginx.conf.template at container start. Service name,
+      # not localhost.
+      BACKEND_ORIGIN: http://backend:3001
+
+    ports:
+      # Container 80 -> host 5173, so the URL matches the Vite dev port and
+      # neither FRONTEND_URL nor the GitHub OAuth app needs an edit when you
+      # switch between `npm run dev` and compose.
+      - "${FRONTEND_PORT:-5173}:80"
+
+    depends_on:
+      backend:
+        # Waits for GET /api/v1/health. That probe does not touch Postgres, so
+        # this gates on "the API is listening", not on Neon being reachable.
+        condition: service_healthy
+
+    networks: [shipyard]
+    logging: *json_logging
+
+  # ---------------------------------------------------------------------------
+  # Redis -- the deployment job queue             [profile: containers]
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: shipyard-redis
+    profiles: ["containers"]
+    restart: unless-stopped
+
+    # appendonly so a queued-but-not-yet-drained job survives a restart.
+    # Without it `docker compose restart redis` silently loses in-flight
+    # deployments. `--save ""` turns off RDB snapshots, which the AOF replaces.
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+
+    volumes:
+      - redis-data:/data
+
+    ports:
+      # Published so container_deploy -- on another host, or from a venv -- can
+      # BLPOP this same queue.
+      - "${REDIS_PORT:-6379}:6379"
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+    networks: [shipyard]
+    logging: *json_logging
+
+  # ---------------------------------------------------------------------------
+  # CMS -- validates deployment jobs and RPUSHes them  [profile: containers]
+  # ---------------------------------------------------------------------------
+  cms:
+    build:
+      context: ./container_management
+      dockerfile: Dockerfile
+    image: shipyard-container-management:latest
+    container_name: shipyard-cms
+    profiles: ["containers"]
+    restart: unless-stopped
+
+    env_file:
+      # Required, and config.py fails fast at import naming the half you forgot.
+      # INTERNAL_API_KEY here MUST equal CMS_INTERNAL_KEY in mern_backend/.env,
+      # or every call from the control plane surfaces as 502 CMS_UNAUTHORIZED.
+      # If the file does not exist yet:
+      #   cp container_management/.env.example container_management/.env
+      - ./container_management/.env
+
+    environment:
+      PORT: "8000"
+
+      # Points CMS at the Redis above. config.py prefers TCP whenever redis_url
+      # is set, so this overrides any Upstash REST pair in the .env -- set
+      # CMS_REDIS_URL in the root .env to your rediss:// string to go back to
+      # Upstash (and then the `redis` service is not needed at all).
+      REDIS_URL: ${CMS_REDIS_URL:-redis://redis:6379/0}
+
+      # Optional status relay back to the control plane. Nothing currently calls
+      # it (API.md gap 1) -- CDS writes Postgres directly -- so this is wired
+      # for completeness, not because the flow depends on it.
+      CONTROL_PLANE_URL: http://backend:3001
+
+    ports:
+      - "${CMS_PORT:-8000}:8000"
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    networks: [shipyard]
+    logging: *json_logging
+
+networks:
+  shipyard:
+    driver: bridge
+
+volumes:
+  redis-data:

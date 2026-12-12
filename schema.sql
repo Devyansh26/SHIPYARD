@@ -290,3 +290,45 @@ CREATE TABLE IF NOT EXISTS deployment_events (
 
 CREATE INDEX IF NOT EXISTS idx_deployment_events_chronological 
     ON deployment_events (deployment_id, created_at ASC);
+
+-- =============================================================================
+-- 13. AGENT THREADS
+-- =============================================================================
+-- Ownership for the LangGraph harness. The checkpointer owns its own tables
+-- (checkpoints, checkpoint_writes, checkpoint_blobs) and knows nothing about who
+-- a thread belongs to, so this table is the permission check: every agent route
+-- resolves a thread through (thread_id, user_id) before resuming it.
+--
+-- No messages live here. Conversation state is LangGraph's to store; duplicating
+-- it would create a second source of truth for what the agent has already said.
+--
+-- `project_id` is NULLABLE, and that is the difference between the two agents.
+-- The canvas dock opens a thread already inside a project. The global agent at
+-- /agent starts with no project at all -- it is how you say "create a new
+-- project from this repo" -- and the row is bound to a project later, by the
+-- create_project op or by the first op that names one. A thread that stays
+-- global is legitimate: a question answered with read tools changes nothing.
+--
+-- ON DELETE CASCADE still applies once bound, so deleting a project takes its
+-- agent threads with it.
+CREATE TABLE IF NOT EXISTS agent_threads (
+    thread_id VARCHAR(64) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    project_id VARCHAR(64) REFERENCES projects(project_id) ON DELETE CASCADE,
+    title VARCHAR(120),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Re-running this file does nothing to a table that already exists, so the
+-- NOT NULL above has to be dropped explicitly for a database created before
+-- the global agent. `DROP NOT NULL` is a no-op when the column is already
+-- nullable, which makes this safe to run every time.
+ALTER TABLE agent_threads ALTER COLUMN project_id DROP NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_agent_threads_user_project ON agent_threads (user_id, project_id, updated_at DESC);
+
+CREATE TRIGGER trg_agent_threads_updated_at
+    BEFORE UPDATE ON agent_threads
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();

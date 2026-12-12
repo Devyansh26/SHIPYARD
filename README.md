@@ -346,7 +346,7 @@ The processes are started independently. The control API and frontend are enough
 
 ## 13. Data Architecture
 
-PostgreSQL is the system of record. Eleven tables cover identity, topology, deployments, secrets references, routing and telemetry.
+PostgreSQL is the system of record. Twelve tables cover identity, topology, deployments, secrets references, routing, telemetry and agent threads.
 
 ```mermaid
 erDiagram
@@ -375,6 +375,7 @@ erDiagram
 | Configuration | `environment_vars` | Values, sensitivity and scope, including every value written by a link |
 | Ingress | `domains`, `service_routes` | Custom domains with verification and TLS state, and path routing to ports |
 | Telemetry | `deployment_logs`, `deployment_events` | Build output by stream, and lifecycle events |
+| Agent harness | `agent_threads` | One conversation per user and project; the ownership check the checkpointer cannot do |
 
 ### Core Tables
 
@@ -614,6 +615,19 @@ Processes start independently. The control API and frontend are enough for every
 | CDS | `cd container_deploy && python -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && .venv/bin/python -m uvicorn app.main:app --port 8002 --reload` | `docker` and `git` on `PATH`; every setting has a `localhost` default |
 
 Optional OAuth integrations are configured with `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_REDIRECT_URI`, `AZURE_TENANT_ID`, `VERCEL_CLIENT_ID`, `VERCEL_CLIENT_SECRET`, `VERCEL_INTEGRATION_SLUG` and `VERCEL_REDIRECT_URI`. The control API validates its environment with a Zod schema at boot, so a malformed value fails immediately.
+
+**The agent harness is optional and off by default.** It runs on Azure OpenAI, where the deployment — not a model id — decides which model answers:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `AZURE_OPENAI_ENDPOINT` | yes, to enable | `https://<resource>.openai.azure.com` |
+| `AZURE_OPENAI_DEPLOYMENT` | yes, to enable | The deployment you created in the resource |
+| `AZURE_OPENAI_API_KEY` | one of key or token | Resource key |
+| `AZURE_OPENAI_AD_TOKEN` | one of key or token | Bearer token for Entra ID / managed identity; expires in about an hour, so for CI and short runs |
+| `AZURE_OPENAI_API_VERSION` | no | Defaults to `2024-10-21` |
+| `MCP_URL` | no | Streamable-HTTP MCP endpoint. Unset in development, the harness spawns `mcp_server` over `stdio` with a short-lived per-user token |
+
+With none of these set, `/api/v1/agent/*` answers `501 AGENT_NOT_CONFIGURED` and the rest of the platform is unaffected. LangGraph's checkpointer creates its own tables (`checkpoints`, `checkpoint_writes`, `checkpoint_blobs`) on first run; `agent_threads` is the one table this schema owns.
 
 Three secrets must line up across processes:
 

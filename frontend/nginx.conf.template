@@ -1,0 +1,96 @@
+# Serves the built SPA and proxies the API to the Control API container, so the
+# browser only ever sees ONE origin (http://localhost:5173 by default).
+#
+# That single-origin shape is not cosmetic. The session cookie is set with
+# sameSite=lax and secure=false for local HTTP; were the browser to call the API
+# on a second origin it would need sameSite=none + secure=true, which plain-HTTP
+# localhost cannot provide. Proxying keeps the cookie first-party and makes an
+# UNSET `VITE_BACKEND_URL` (relative /api paths) the correct build config --
+# exactly the development shape src/lib/backend.ts documents.
+#
+# ${BACKEND_ORIGIN} is substituted at container start by the nginx image's
+# built-in envsubst entrypoint (templates in /etc/nginx/templates). Only names
+# matching NGINX_ENVSUBST_FILTER are rewritten, so nginx's own $uri / $host
+# variables survive intact.
+
+server {
+    listen      80;
+    server_name _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    # Vite emits .js/.css already minified; gzip the text types on the way out.
+    gzip            on;
+    gzip_vary       on;
+    gzip_min_length 1024;
+    gzip_types      text/plain text/css application/javascript application/json
+                    image/svg+xml application/manifest+json;
+
+    # Uploads are small (the control plane caps JSON bodies at 100kb) but canvas
+    # saves can be chatty, so leave headroom rather than 413-ing on a big graph.
+    client_max_body_size 2m;
+
+    # ---------------------------------------------------------------------
+    # Control API
+    # ---------------------------------------------------------------------
+    # Resolution is DEFERRED to request time on purpose. A literal
+    # `proxy_pass http://backend:3001` is resolved once, while nginx parses its
+    # config -- so if this container wins the start race, nginx dies outright
+    # with "host not found in upstream" instead of retrying. Going through a
+    # variable plus Docker's embedded DNS (127.0.0.11) makes a not-yet-ready
+    # backend a transient 502 that fixes itself, which is the failure mode you
+    # want from `docker compose up`.
+    location /api/ {
+        resolver 127.0.0.11 ipv6=off valid=10s;
+        set $api_backend ${BACKEND_ORIGIN};
+        proxy_pass $api_backend$request_uri;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection        "";
+
+        # Deployment logs and the GitHub OAuth hop are the slow paths; a
+        # synchronous Render/Railway deploy can sit well past nginx's 60s
+        # default before the provider answers.
+        proxy_connect_timeout 10s;
+        proxy_send_timeout    120s;
+        proxy_read_timeout    120s;
+
+        # The API issues 302s to its own origin during OAuth. Without this they
+        # would carry the internal `http://backend:3001` host and the browser
+        # would chase an address that does not exist outside the compose network.
+        proxy_redirect ~^https?://[^/]+(/.*)$ $1;
+
+        # Never let a browser or proxy cache an authenticated API response.
+        add_header Cache-Control "no-store" always;
+    }
+
+    # ---------------------------------------------------------------------
+    # Static assets
+    # ---------------------------------------------------------------------
+    # Vite fingerprints everything under /assets/, so these are immutable.
+    location /assets/ {
+        # One header, not `expires 1y` as well -- that directive emits its own
+        # Cache-Control: max-age and you end up sending the field twice.
+        add_header Cache-Control "public, immutable, max-age=31536000" always;
+        access_log off;
+        try_files $uri =404;
+    }
+
+    # index.html must NOT be cached: it is what points at the hashed bundles,
+    # so a stale copy pins the browser to a deleted asset after a redeploy.
+    location = /index.html {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+    }
+
+    # React Router owns the URL space: any unmatched path is a client route, not
+    # a 404. Serving index.html is what makes a deep link (/projects/:id) work on
+    # a hard refresh.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

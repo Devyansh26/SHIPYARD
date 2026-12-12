@@ -18,6 +18,7 @@ import ServiceNode, { type ServiceFlowNode } from '../canvas/ServiceNode'
 import ServicePanel from '../canvas/ServicePanel'
 import CanvasStudioDock, { type StudioTool, type ViewMode } from '../canvas/CanvasStudioDock'
 import ServiceToolPanel, { DRAG_NODE_MIME, type DragNodePayload } from '../canvas/ServiceToolPanel'
+import AgentDock from '../canvas/AgentDock'
 import CanvasCommandSearch from '../canvas/CanvasCommandSearch'
 import { SERVICE_PRESETS, buildPresetServiceConfig } from '../canvas/presets'
 import LinkDatabaseDialog from '../canvas/LinkDatabaseDialog'
@@ -91,21 +92,29 @@ function Canvas({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   /* ------------------------------------------------------------------ load */
 
+  // Callable, not just an effect: the agent writes to the same API, so after an
+  // approved plan the only trustworthy view of the graph is a re-read from the
+  // server. Patching local state from the plan would let the canvas claim
+  // something the API never stored.
+  const reload = useCallback(async () => {
+    const [p, s] = await Promise.all([api.project(projectId), api.services(projectId)])
+    const list = (s.services ?? []) as Service[]
+    setProject(p.project as Project)
+    setServices(list)
+    setNodes(list.map((svc, i) => toFlowNode(svc, i, null)))
+    setEdges(toEdges(list))
+  }, [projectId, setNodes, setEdges])
+
   useEffect(() => {
     let alive = true
-    Promise.all([api.project(projectId), api.services(projectId)])
-      .then(([p, s]) => {
-        if (!alive) return
-        const list = (s.services ?? []) as Service[]
-        setProject(p.project as Project)
-        setServices(list)
-        setNodes(list.map((svc, i) => toFlowNode(svc, i, null)))
-        setEdges(toEdges(list))
-      })
+    // Initial fetch on mount: this effect exists to synchronise with the server,
+    // there is no render-time value to derive the project from.
+    // oxlint-disable-next-line react/set-state-in-effect
+    reload()
       .catch((e) => { if (alive) setError(errMessage(e, 'Could not load this project')) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [projectId, setNodes, setEdges])
+  }, [reload])
 
   useEffect(() => {
     let alive = true
@@ -649,6 +658,9 @@ function Canvas({ user, onLogout }: { user: User; onLogout: () => void }) {
             <span className="size-2 rounded-full bg-accent" />
           </div>
         )}
+
+        {/* Agent harness: proposes canvas changes, applies them only on accept. */}
+        <AgentDock projectId={projectId} onApplied={reload} />
 
         {/* Top-middle semantic service & resource command search */}
         <CanvasCommandSearch

@@ -24,4 +24,14 @@ dist/
 workspaces/
 CLAUDE.md
 
+<<<<<<< HEAD
+skill-lock.json
+.agents
+brag-output
+skills-lock.json
+
+
+/deployments/
+=======
 scripts/
+>>>>>>> 14939e82bcd12d9b12a00e2bc4dc215354ec8912

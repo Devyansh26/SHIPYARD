@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+tests.http
+CLAUDE.md
+README.md
+npm-debug.log*
+.DS_Store
